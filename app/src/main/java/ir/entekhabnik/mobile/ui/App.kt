@@ -1,0 +1,92 @@
+package ir.entekhabnik.mobile.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import ir.entekhabnik.mobile.AppViewModel
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun App(vm: AppViewModel = viewModel()) {
+    val ctx = LocalContext.current
+    var tab by remember { mutableIntStateOf(0) }
+    var detail by remember { mutableStateOf<Long?>(null) }
+    var settings by remember { mutableStateOf(false) }
+    val view = LocalView.current
+    SideEffect { view.keepScreenOn = vm.sendRunning }
+
+    val csv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { u -> if (u != null) vm.exportCsv(u) { toast(ctx, it) } }
+    val bak = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { u -> if (u != null) vm.backup(u) { toast(ctx, it) } }
+    val res = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u -> if (u != null) vm.restore(u) { toast(ctx, it) } }
+
+    val tabs = listOf("📋" to "سفارش‌ها", "✅" to "ثبت‌شده‌ها", "📞" to "تماس", "✉️" to "یادآور", "📅" to "تقویم")
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("انتخاب نیک") },
+                actions = { TextButton(onClick = { settings = true }) { Text("⚙️", fontSize = 22.sp) } },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    titleContentColor = MaterialTheme.colorScheme.onPrimary
+                )
+            )
+        },
+        bottomBar = {
+            if (detail == null) NavigationBar {
+                tabs.forEachIndexed { i, t ->
+                    NavigationBarItem(selected = tab == i, onClick = { tab = i }, icon = { Text(t.first, fontSize = 20.sp) }, label = { Text(t.second, fontSize = 11.sp) })
+                }
+            }
+        }
+    ) { pad ->
+        Box(Modifier.padding(pad).fillMaxSize()) {
+            val d = detail
+            if (d != null) {
+                BackHandler { detail = null }
+                DetailScreen(vm, d) { detail = null }
+            } else when (tab) {
+                0 -> OrdersScreen(vm, false) { detail = it }
+                1 -> OrdersScreen(vm, true) { detail = it }
+                2 -> CallScreen(vm)
+                3 -> RemindScreen(vm)
+                else -> CalScreen(vm) { detail = it }
+            }
+        }
+    }
+
+    if (settings) {
+        var city by remember { mutableStateOf(vm.set.city) }
+        var wipe by remember { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = { settings = false },
+            title = { Text("تنظیمات و پشتیبان") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(value = city, onValueChange = { city = it; vm.set.city = it; vm.set.save() }, label = { Text("شهر (برای آب‌وهوا)") }, singleLine = true)
+                    OutlinedButton(onClick = { csv.launch("entekhab-orders.csv") }, modifier = Modifier.fillMaxWidth()) { Text("خروجی CSV (اکسل)") }
+                    OutlinedButton(onClick = { bak.launch("entekhab-backup.json") }, modifier = Modifier.fillMaxWidth()) { Text("پشتیبان‌گیری") }
+                    OutlinedButton(onClick = { res.launch(arrayOf("application/json", "text/plain", "*/*")) }, modifier = Modifier.fillMaxWidth()) { Text("بازیابی پشتیبان") }
+                    OutlinedButton(onClick = { wipe = true }, modifier = Modifier.fillMaxWidth()) { Text("پاک کردن همهٔ سفارش‌ها", color = MaterialTheme.colorScheme.error) }
+                }
+            },
+            confirmButton = { TextButton(onClick = { settings = false }) { Text("بستن") } }
+        )
+        if (wipe) AlertDialog(
+            onDismissRequest = { wipe = false },
+            title = { Text("همهٔ سفارش‌ها پاک شود؟") },
+            text = { Text("این کار قابل بازگشت نیست. اول پشتیبان بگیر.") },
+            confirmButton = { TextButton(onClick = { vm.clearAll(); wipe = false; settings = false }) { Text("بله، پاک شود") } },
+            dismissButton = { TextButton(onClick = { wipe = false }) { Text("انصراف") } }
+        )
+    }
+}

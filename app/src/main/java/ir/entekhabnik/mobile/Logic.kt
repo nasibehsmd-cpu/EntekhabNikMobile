@@ -1,0 +1,55 @@
+package ir.entekhabnik.mobile
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+
+val CLOSED = setOf("نیاز ندارد", "شماره اشتباه")
+val STATUSES = listOf("باقی بماند", "پیگیری شد", "نیاز ندارد", "شماره اشتباه")
+
+/** مشتری کاندید یادآوری یا تماس */
+data class Cand(val o: Order, val base: JDate, val due: JDate, val prio: Boolean, val hint: String, val late: Boolean)
+
+class Flt {
+    var month by mutableStateOf("")
+    var day by mutableStateOf("")
+    var until by mutableStateOf("")
+    var cnt by mutableStateOf("")
+    var win by mutableIntStateOf(30)
+}
+
+fun monthsLate(due: JDate): Int {
+    val t = Jal.today()
+    return (t.y * 12 + t.m) - (due.y * 12 + due.m)
+}
+
+fun candidates(orders: List<Order>, set: Settings): List<Cand> {
+    val today = Jal.today()
+    val latest = orders.filter { it.status !in CLOSED }
+        .mapNotNull { o -> Jal.base(o.month, o.day)?.let { o to it } }
+        .groupBy { p -> normPhone(p.first.mobile).ifEmpty { fixDigits(p.first.landline) }.ifEmpty { p.first.customer } }
+        .map { e -> e.value.maxByOrNull { it.second.key }!! }
+    return latest.mapNotNull { p ->
+        val o = p.first
+        val b = p.second
+        if (o.registered && b.key >= today.key) return@mapNotNull null
+        val nx = Jal.parse(o.nextDate)
+        if (nx != null && nx.key >= today.key) return@mapNotNull null
+        val h = noteHint(o.notes, today)
+        val st = h.start
+        val due = st ?: Jal.addMonths(b, h.months ?: set.interval(o.job))
+        val prio = st != null && st.key <= today.key
+        Cand(o, b, due, prio, h.label, monthsLate(due) >= set.lateMonths)
+    }.sortedWith(compareByDescending<Cand> { it.prio }.thenBy { it.base.key })
+}
+
+fun applyFilter(all: List<Cand>, f: Flt): List<Cand> {
+    val today = Jal.today()
+    val end = Jal.parse(f.until)?.key ?: Jal.addDays(today, f.win).key
+    return all.filter { c ->
+        (f.month.isEmpty() || c.o.month == f.month) &&
+            (f.day.isBlank() || fixDigits(c.o.day).trim() == fixDigits(f.day).trim()) &&
+            (f.month.isNotEmpty() || c.prio || c.due.key <= end)
+    }
+}

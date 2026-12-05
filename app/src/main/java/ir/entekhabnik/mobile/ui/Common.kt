@@ -1,0 +1,107 @@
+package ir.entekhabnik.mobile.ui
+
+import android.content.Context
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import ir.entekhabnik.mobile.*
+import java.text.NumberFormat
+import java.util.Locale
+
+fun toast(c: Context, s: String) { Toast.makeText(c, s, Toast.LENGTH_LONG).show() }
+
+fun money(n: Long): String = if (n == 0L) "" else NumberFormat.getInstance(Locale.US).format(n)
+
+fun monthsOf(orders: List<Order>): List<String> =
+    orders.map { it.month }.filter { it.isNotBlank() }.distinct().sortedBy { Jal.base(it, "1")?.key ?: 0 }
+
+@Composable
+fun Dropdown(label: String, value: String, options: List<String>, onSelect: (String) -> Unit, modifier: Modifier = Modifier) {
+    var open by remember { mutableStateOf(false) }
+    Box(modifier) {
+        OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) { Text(value.ifEmpty { label }, maxLines = 1) }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            options.forEach { op -> DropdownMenuItem(text = { Text(op.ifEmpty { label }) }, onClick = { onSelect(op); open = false }) }
+        }
+    }
+}
+
+@Composable
+fun Cell(t: String, w: Int, bold: Boolean = false, color: Color = Color.Unspecified) {
+    Text(
+        t.replace("\n", " | "),
+        modifier = Modifier.width(w.dp).padding(horizontal = 6.dp, vertical = 10.dp),
+        fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal, color = color
+    )
+}
+
+@Composable
+fun HeaderRow(cols: List<Pair<String, Int>>) {
+    Row(Modifier.background(Color(0xFFFFEB00))) { cols.forEach { c -> Cell(c.first, c.second, true, Color.Black) } }
+}
+
+@Composable
+fun KV(label: String, value: String) {
+    if (value.isBlank()) return
+    Column(Modifier.padding(vertical = 4.dp)) {
+        Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary)
+        Text(value)
+    }
+}
+
+@Composable
+fun RegisterDialog(o: Order, date: String, onDismiss: () -> Unit, onOk: (JDate, Long, String, String, String) -> Unit) {
+    val ctx = LocalContext.current
+    var d by remember { mutableStateOf(date) }
+    var amount by remember { mutableStateOf(if (o.amount > 0) o.amount.toString() else "") }
+    var staff by remember { mutableStateOf(o.staff) }
+    var job by remember { mutableStateOf(o.job) }
+    var note by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("ثبت سفارش — ${o.customer}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedTextField(value = d, onValueChange = { d = it }, label = { Text("تاریخ نظافت (مثلاً 1405/09/20)") }, singleLine = true)
+                OutlinedTextField(value = amount, onValueChange = { amount = it }, label = { Text("مبلغ (ریال)") }, singleLine = true)
+                OutlinedTextField(value = staff, onValueChange = { staff = it }, label = { Text("پرسنل معرفی‌شده") }, singleLine = true)
+                OutlinedTextField(value = job, onValueChange = { job = it }, label = { Text("نوع کار") }, singleLine = true)
+                OutlinedTextField(value = note, onValueChange = { note = it }, label = { Text("توضیحات (اختیاری)") })
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val jd = Jal.parse(d)
+                if (jd == null) toast(ctx, "تاریخ را درست وارد کن") else onOk(jd, num(amount), staff.trim(), job.trim(), note.trim())
+            }) { Text("ثبت") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("انصراف") } }
+    )
+}
+
+@Composable
+fun FilterBar(f: Flt, months: List<String>) {
+    val winLabels = listOf("رسیده یا گذشته", "تا ۷ روز", "تا ۳۰ روز", "تا ۹۰ روز")
+    val winVals = listOf(0, 7, 30, 90)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Dropdown("همهٔ ماه‌ها (بر اساس موعد)", f.month, listOf("") + months, { f.month = it }, Modifier.weight(1f))
+            OutlinedTextField(value = f.day, onValueChange = { f.day = it }, label = { Text("روز") }, singleLine = true, modifier = Modifier.width(84.dp))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedTextField(value = f.until, onValueChange = { f.until = it }, label = { Text("تا تاریخ (شمسی)") }, singleLine = true, modifier = Modifier.weight(1f))
+            OutlinedTextField(value = f.cnt, onValueChange = { f.cnt = it }, label = { Text("تعداد") }, singleLine = true, modifier = Modifier.width(92.dp))
+        }
+        Dropdown("بازه", winLabels[winVals.indexOf(f.win).coerceAtLeast(0)], winLabels, { f.win = winVals[winLabels.indexOf(it)] })
+    }
+}

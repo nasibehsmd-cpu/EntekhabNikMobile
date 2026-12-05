@@ -1,0 +1,231 @@
+package ir.entekhabnik.mobile
+
+import android.app.Application
+import android.net.Uri
+import android.os.Build
+import android.telephony.SmsManager
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+
+class SendItem(val id: Long, val name: String, val number: String, val text: String)
+
+class AppViewModel(app: Application) : AndroidViewModel(app) {
+    private val ctx = app.applicationContext
+    private val dao = AppDb.get(ctx).dao()
+    val orders = dao.orders().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val replies = dao.replies().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val set = Settings(ctx)
+
+    private fun stamp(old: String, text: String) =
+        (if (old.isBlank()) "" else old + "\n") + "${Jal.today()}: $text"
+
+    private fun key(o: Order) = "${o.month}|${o.day}|${o.customer}|${o.amount}|${o.mobile}"
+
+    // ---------- سفارش‌ها ----------
+    fun importPaste(text: String, done: (Int, Int, Int) -> Unit) {
+        viewModelScope.launch {
+            val keys = dao.ordersNow().map { key(it) }.toMutableSet()
+            val out = mutableListOf<Order>()
+            var dup = 0
+            var skip = 0
+            for (r in parseTsv(text)) {
+                val x = r.map { it.trim() }
+                fun c(i: Int) = x.getOrElse(i) { "" }
+                if (c(0) == "روز" || c(2) == "مشتری") { skip++; continue }
+                if (c(2).isEmpty() && c(3).isEmpty() && c(6).isEmpty()) { skip++; continue }
+                val o = Order(
+                    month = c(0), day = fixDigits(c(1)), customer = c(2), address = c(3),
+                    amount = num(c(4)), landline = fixDigits(c(5)), mobile = normPhone(c(6)),
+                    staff = c(7), job = c(8), notes = c(9), followDate = fixDigits(c(10)),
+                    status = c(11).ifEmpty { "باقی بماند" }
+                )
+                if (!keys.add(key(o))) { dup++; continue }
+                out.add(o)
+            }
+            dao.insertOrders(out)
+            done(out.size, dup, skip)
+        }
+    }
+
+    /** یادداشت با تاریخ روز به «توضیحات» اضافه می‌شود و ستون «تاریخ» آخر هم همان روز می‌شود */
+    fun addNote(o: Order, text: String, status: String? = null, next: String? = null) = viewModelScope.launch {
+        val f = dao.get(o.id) ?: return@launch
+        dao.updateOrder(
+            f.copy(
+                notes = stamp(f.notes, text), followDate = Jal.today().toString(),
+                status = status ?: f.status, nextDate = next ?: f.nextDate
+            )
+        )
+    }
+
+    /** سفارش از بخش «سفارش‌ها» به «ثبت‌شده‌ها» می‌رود */
+    fun register(o: Order, date: JDate, amount: Long, staff: String, job: String, note: String) = viewModelScope.launch {
+        val f = dao.get(o.id) ?: return@launch
+        dao.updateOrder(
+            f.copy(
+                registered = true, month = "${MONTHS[date.m - 1]} ${date.y}", day = date.d.toString(),
+                amount = amount, staff = staff, job = job, followDate = Jal.today().toString(),
+                nextDate = "", status = "باقی بماند",
+                notes = stamp(f.notes, if (note.isBlank()) "سفارش ثبت شد" else "سفارش ثبت شد: $note")
+            )
+        )
+    }
+
+    fun unregister(o: Order) = viewModelScope.launch {
+        val f = dao.get(o.id) ?: return@launch
+        dao.updateOrder(f.copy(registered = false))
+    }
+
+    fun delete(o: Order) = viewModelScope.launch { dao.deleteOrder(o.id) }
+    fun handleReply(r: Reply) = viewModelScope.launch { dao.handleReply(r.id) }
+
+    // ---------- ارسال پیامک خودکار ----------
+    val sendLog = mutableStateListOf<String>()
+    var sendRunning by mutableStateOf(false)
+    var sendTotal by mutableIntStateOf(0)
+    var sendIdx by mutableIntStateOf(0)
+    private var queue = listOf<SendItem>()
+    private var sendJob: Job? = null
+
+    fun startSend(items: List<SendItem>) {
+        queue = items; sendIdx = 0; sendTotal = items.size; sendLog.clear(); runSend()
+    }
+
+    fun resumeSend() { if (!sendRunning && sendIdx < queue.size) runSend() }
+    fun stopSend() { sendJob?.cancel(); sendRunning = false }
+
+    private fun runSend() {
+        sendRunning = true
+        sendJob = viewModelScope.launch {
+            val sm = if (Build.VERSION.SDK_INT >= 31) ctx.getSystemService(SmsManager::class.java)
+            else @Suppress("DEPRECATION") SmsManager.getDefault()
+            while (sendIdx < queue.size) {
+                val s = queue[sendIdx]
+                try {
+                    sm.sendMultipartTextMessage(s.number, null, sm.divideMessage(s.text), null, null)
+                    dao.get(s.id)?.let { f ->
+                        dao.updateOrder(f.copy(notes = stamp(f.notes, "📤 پیامک یادآوری ارسال شد"), followDate = Jal.today().toString()))
+                    }
+                    sendLog.add("✓ ${s.name}")
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    sendLog.add("✗ ${s.name}: ${e.message}")
+                }
+                sendIdx++
+                if (sendIdx < queue.size) delay(set.delaySec.coerceAtLeast(5) * 1000L)
+            }
+            sendRunning = false
+        }
+    }
+
+    // ---------- آب‌وهوا (Open-Meteo، بدون کلید) ----------
+    var weather by mutableStateOf("")
+
+    fun loadWeather() {
+        val city = set.city.trim()
+        if (city.isEmpty()) { weather = "نام شهر را در ⚙️ تنظیمات وارد کن."; return }
+        viewModelScope.launch {
+            weather = "در حال دریافت…"
+            weather = withContext(Dispatchers.IO) {
+                try {
+                    val g = JSONObject(get("https://geocoding-api.open-meteo.com/v1/search?name=" + URLEncoder.encode(city, "UTF-8") + "&count=1&language=fa"))
+                    val r = g.optJSONArray("results")
+                    if (r == null || r.length() == 0) "شهر پیدا نشد"
+                    else {
+                        val p = r.getJSONObject(0)
+                        val w = JSONObject(get("https://api.open-meteo.com/v1/forecast?latitude=${p.getDouble("latitude")}&longitude=${p.getDouble("longitude")}&current=temperature_2m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=4"))
+                        val d = w.getJSONObject("daily")
+                        val t = d.getJSONArray("time"); val mx = d.getJSONArray("temperature_2m_max")
+                        val mn = d.getJSONArray("temperature_2m_min"); val pr = d.getJSONArray("precipitation_probability_max")
+                        val sb = StringBuilder("$city — الان ${w.getJSONObject("current").getDouble("temperature_2m")}°\n")
+                        for (i in 0 until t.length()) sb.append("${t.getString(i)}: ${mn.getDouble(i)}° تا ${mx.getDouble(i)}° | بارش ${pr.optInt(i)}٪\n")
+                        sb.toString().trim()
+                    }
+                } catch (e: Exception) {
+                    "دریافت نشد (اینترنت را بررسی کن)"
+                }
+            }
+        }
+    }
+
+    private fun get(url: String): String {
+        val c = URL(url).openConnection() as HttpURLConnection
+        c.connectTimeout = 8000; c.readTimeout = 8000
+        return c.inputStream.bufferedReader().use { it.readText() }
+    }
+
+    // ---------- خروجی و پشتیبان ----------
+    private fun csv(s: String) = "\"" + s.replace("\"", "\"\"") + "\""
+
+    fun exportCsv(uri: Uri, msg: (String) -> Unit) = viewModelScope.launch(Dispatchers.IO) {
+        val text = try {
+            val all = dao.ordersNow()
+            ctx.contentResolver.openOutputStream(uri)!!.bufferedWriter().use { w ->
+                w.write("\uFEFF")
+                w.write("روز,تاریخ,مشتری,آدرس,مبلغ (ریال),ثابت,موبایل,پرسنل معرفی‌شده,نوع کار,توضیحات,تاریخ,بخش\n")
+                for (o in all) w.write(
+                    listOf(o.month, o.day, o.customer, o.address, o.amount.toString(), o.landline, o.mobile, o.staff, o.job, o.notes, o.followDate, if (o.registered) "ثبت‌شده" else "سفارش")
+                        .joinToString(",") { csv(it) } + "\n"
+                )
+            }
+            "فایل CSV ذخیره شد"
+        } catch (e: Exception) { "خطا: ${e.message}" }
+        withContext(Dispatchers.Main) { msg(text) }
+    }
+
+    fun backup(uri: Uri, msg: (String) -> Unit) = viewModelScope.launch(Dispatchers.IO) {
+        val text = try {
+            val arr = JSONArray()
+            for (o in dao.ordersNow()) arr.put(
+                JSONObject().put("id", o.id).put("month", o.month).put("day", o.day).put("customer", o.customer)
+                    .put("address", o.address).put("amount", o.amount).put("landline", o.landline).put("mobile", o.mobile)
+                    .put("staff", o.staff).put("job", o.job).put("notes", o.notes).put("followDate", o.followDate)
+                    .put("status", o.status).put("nextDate", o.nextDate).put("registered", o.registered)
+            )
+            ctx.contentResolver.openOutputStream(uri)!!.bufferedWriter().use { it.write(JSONObject().put("orders", arr).toString()) }
+            "پشتیبان ذخیره شد"
+        } catch (e: Exception) { "خطا: ${e.message}" }
+        withContext(Dispatchers.Main) { msg(text) }
+    }
+
+    fun restore(uri: Uri, msg: (String) -> Unit) = viewModelScope.launch(Dispatchers.IO) {
+        val text = try {
+            val s = ctx.contentResolver.openInputStream(uri)!!.bufferedReader().use { it.readText() }
+            val arr = JSONObject(s).getJSONArray("orders")
+            val list = (0 until arr.length()).map { i ->
+                val j = arr.getJSONObject(i)
+                Order(
+                    id = j.getLong("id"), month = j.optString("month"), day = j.optString("day"), customer = j.optString("customer"),
+                    address = j.optString("address"), amount = j.optLong("amount"), landline = j.optString("landline"),
+                    mobile = j.optString("mobile"), staff = j.optString("staff"), job = j.optString("job"),
+                    notes = j.optString("notes"), followDate = j.optString("followDate"), status = j.optString("status", "باقی بماند"),
+                    nextDate = j.optString("nextDate"), registered = j.optBoolean("registered")
+                )
+            }
+            dao.clearOrders(); dao.insertOrders(list)
+            "${list.size} سفارش بازیابی شد"
+        } catch (e: Exception) { "خطا: ${e.message}" }
+        withContext(Dispatchers.Main) { msg(text) }
+    }
+
+    fun clearAll() = viewModelScope.launch { dao.clearOrders() }
+}
