@@ -167,3 +167,4 @@ fun SendTab(vm: AppViewModel) {
         },
         dismissButton = { TextButton(onClick = { confirm = false }) { Text("انصراف") } }
     )
+}
