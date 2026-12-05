@@ -1,7 +1,7 @@
 package ir.entekhabnik.mobile
 
-import android.icu.util.Calendar
-import android.icu.util.PersianCalendar
+import com.ibm.icu.util.Calendar
+import com.ibm.icu.util.PersianCalendar
 import java.util.Locale
 
 val MONTHS = listOf("فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور", "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند")
