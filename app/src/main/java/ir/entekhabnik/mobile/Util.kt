@@ -192,3 +192,37 @@ fun noteHint(notes: String, today: JDate): Hint {
     }
     return Hint(start, end, months, label)
 }
+
+private fun tsvField(s: String): String =
+    if (s.contains('\t') || s.contains('\n') || s.contains('"')) "\"" + s.replace("\"", "\"\"") + "\"" else s
+
+/** متن قابل Paste در اکسل با همان ترتیب ستون‌ها */
+fun ordersTsv(list: List<Order>, header: Boolean, withTime: Boolean = false): String {
+    val sb = StringBuilder()
+    if (header) sb.append("روز\tتاریخ\tمشتری\tآدرس\tمبلغ (ریال)\tثابت\tموبایل\tپرسنل معرفی‌شده\tنوع کار\tتوضیحات\tتاریخ" + (if (withTime) "\tساعت" else "") + "\n")
+    for (o in list) {
+        sb.append(
+            listOf(o.month, o.day, o.customer, o.address, o.amount.toString(), o.landline, o.mobile, o.staff, o.job, o.notes, o.followDate)
+                .plus(if (withTime) listOf(o.time) else emptyList())
+                .joinToString("\t") { tsvField(it) }
+        ).append('\n')
+    }
+    return sb.toString()
+}
+
+/** «10:30»، «۱۰» یا «10.30» را به 10:30 تبدیل می‌کند؛ خالی = ""؛ نامعتبر = null */
+fun normTime(s: String): String? {
+    val t = fixDigits(s).trim().replace('.', ':').replace('/', ':')
+    if (t.isEmpty()) return ""
+    val m = Regex("^(\\d{1,2})(?::(\\d{1,2}))?$").find(t) ?: return null
+    val h = m.groupValues[1].toInt()
+    val mi = m.groupValues[2].ifEmpty { "0" }.toInt()
+    if (h > 23 || mi > 59) return null
+    return "%02d:%02d".format(Locale.US, h, mi)
+}
+
+/** ساعت را از متن پاسخ مشتری می‌خواند، مثلاً «ساعت ۱۰» یا «ساعت 10:30» */
+fun parseTime(raw: String): String {
+    val m = Regex("ساعت\\s*(\\d{1,2})(?:[:.](\\d{2}))?").find(fixDigits(raw)) ?: return ""
+    return normTime(m.groupValues[1] + (if (m.groupValues[2].isNotEmpty()) ":" + m.groupValues[2] else "")) ?: ""
+}

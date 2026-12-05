@@ -25,6 +25,8 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 class SendItem(val id: Long, val name: String, val number: String, val text: String)
 
@@ -107,12 +109,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** سفارش از بخش «سفارش‌ها» به «ثبت‌شده‌ها» می‌رود */
-    fun register(o: Order, date: JDate, amount: Long, staff: String, job: String, note: String) = viewModelScope.launch {
+    fun register(o: Order, date: JDate, amount: Long, staff: String, job: String, note: String, time: String = "") = viewModelScope.launch {
         val f = dao.get(o.id) ?: return@launch
         dao.updateOrder(
             f.copy(
                 registered = true, month = "${MONTHS[date.m - 1]} ${date.y}", day = date.d.toString(),
-                amount = amount, staff = staff, job = job, followDate = Jal.today().toString(),
+                amount = amount, staff = staff, job = job, time = time, followDate = Jal.today().toString(),
                 nextDate = "", status = "باقی بماند",
                 notes = if (note.isBlank()) f.notes else note
             )
@@ -211,13 +213,56 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val all = dao.ordersNow()
             ctx.contentResolver.openOutputStream(uri)!!.bufferedWriter().use { w ->
                 w.write("\uFEFF")
-                w.write("روز,تاریخ,مشتری,آدرس,مبلغ (ریال),ثابت,موبایل,پرسنل معرفی‌شده,نوع کار,توضیحات,تاریخ,بخش\n")
+                w.write("روز,تاریخ,مشتری,آدرس,مبلغ (ریال),ثابت,موبایل,پرسنل معرفی‌شده,نوع کار,توضیحات,تاریخ,بخش,ساعت\n")
                 for (o in all) w.write(
-                    listOf(o.month, o.day, o.customer, o.address, o.amount.toString(), o.landline, o.mobile, o.staff, o.job, o.notes, o.followDate, if (o.registered) "ثبت‌شده" else "سفارش")
+                    listOf(o.month, o.day, o.customer, o.address, o.amount.toString(), o.landline, o.mobile, o.staff, o.job, o.notes, o.followDate, if (o.registered) "ثبت‌شده" else "سفارش", o.time)
                         .joinToString(",") { csv(it) } + "\n"
                 )
             }
             "فایل CSV ذخیره شد"
+        } catch (e: Exception) { "خطا: ${e.message}" }
+        withContext(Dispatchers.Main) { msg(text) }
+    }
+
+    private fun xml(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+
+    private fun sheetXml(rows: List<List<Any>>): String {
+        val sb = StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetViews><sheetView rightToLeft=\"1\" workbookViewId=\"0\"/></sheetViews><sheetData>")
+        rows.forEachIndexed { r, row ->
+            sb.append("<row r=\"${r + 1}\">")
+            row.forEachIndexed { c, v ->
+                val ref = "${'A' + c}${r + 1}"
+                if (v is Long) sb.append("<c r=\"$ref\"><v>$v</v></c>")
+                else sb.append("<c r=\"$ref\" t=\"inlineStr\"><is><t xml:space=\"preserve\">${xml(v.toString())}</t></is></c>")
+            }
+            sb.append("</row>")
+        }
+        return sb.append("</sheetData></worksheet>").toString()
+    }
+
+    /** فایل واقعی Excel (.xlsx) با دو صفحه: سفارش‌ها و ثبت‌شده‌ها */
+    fun exportXlsx(uri: Uri, msg: (String) -> Unit) = viewModelScope.launch(Dispatchers.IO) {
+        val text = try {
+            val all = dao.ordersNow()
+            val head = listOf<Any>("روز", "تاریخ", "مشتری", "آدرس", "مبلغ (ریال)", "ثابت", "موبایل", "پرسنل معرفی‌شده", "نوع کار", "توضیحات", "تاریخ")
+            fun rows(reg: Boolean): List<List<Any>> = listOf(if (reg) head + "ساعت" else head) + all.filter { it.registered == reg }.map { o ->
+                listOf<Any>(o.month, o.day, o.customer, o.address, o.amount, o.landline, o.mobile, o.staff, o.job, o.notes, o.followDate) +
+                    (if (reg) listOf<Any>(o.time) else emptyList())
+            }
+            val sheets = listOf("سفارش‌ها" to rows(false), "ثبت‌شده‌ها" to rows(true))
+            val hdr = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
+            ZipOutputStream(ctx.contentResolver.openOutputStream(uri)!!).use { z ->
+                fun put(name: String, body: String) { z.putNextEntry(ZipEntry(name)); z.write(body.toByteArray(Charsets.UTF_8)); z.closeEntry() }
+                put("[Content_Types].xml", hdr + "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/>" +
+                    sheets.indices.joinToString("") { "<Override PartName=\"/xl/worksheets/sheet${it + 1}.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>" } + "</Types>")
+                put("_rels/.rels", hdr + "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"xl/workbook.xml\"/></Relationships>")
+                put("xl/workbook.xml", hdr + "<workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><sheets>" +
+                    sheets.mapIndexed { i, s -> "<sheet name=\"${xml(s.first)}\" sheetId=\"${i + 1}\" r:id=\"rId${i + 1}\"/>" }.joinToString("") + "</sheets></workbook>")
+                put("xl/_rels/workbook.xml.rels", hdr + "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" +
+                    sheets.indices.joinToString("") { "<Relationship Id=\"rId${it + 1}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet${it + 1}.xml\"/>" } + "</Relationships>")
+                sheets.forEachIndexed { i, s -> put("xl/worksheets/sheet${i + 1}.xml", sheetXml(s.second)) }
+            }
+            "فایل Excel ذخیره شد"
         } catch (e: Exception) { "خطا: ${e.message}" }
         withContext(Dispatchers.Main) { msg(text) }
     }
@@ -229,7 +274,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 JSONObject().put("id", o.id).put("month", o.month).put("day", o.day).put("customer", o.customer)
                     .put("address", o.address).put("amount", o.amount).put("landline", o.landline).put("mobile", o.mobile)
                     .put("staff", o.staff).put("job", o.job).put("notes", o.notes).put("followDate", o.followDate)
-                    .put("status", o.status).put("nextDate", o.nextDate).put("registered", o.registered)
+                    .put("status", o.status).put("nextDate", o.nextDate).put("registered", o.registered).put("time", o.time)
             )
             ctx.contentResolver.openOutputStream(uri)!!.bufferedWriter().use { it.write(JSONObject().put("orders", arr).toString()) }
             "پشتیبان ذخیره شد"
@@ -248,7 +293,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     address = j.optString("address"), amount = j.optLong("amount"), landline = j.optString("landline"),
                     mobile = j.optString("mobile"), staff = j.optString("staff"), job = j.optString("job"),
                     notes = j.optString("notes"), followDate = j.optString("followDate"), status = j.optString("status", "باقی بماند"),
-                    nextDate = j.optString("nextDate"), registered = j.optBoolean("registered")
+                    nextDate = j.optString("nextDate"), registered = j.optBoolean("registered"), time = j.optString("time")
                 )
             }
             dao.clearOrders(); dao.insertOrders(list)

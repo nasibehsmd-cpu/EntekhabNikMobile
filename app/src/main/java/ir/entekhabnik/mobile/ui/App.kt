@@ -29,6 +29,7 @@ fun App(vm: AppViewModel = viewModel()) {
     SideEffect { view.keepScreenOn = vm.sendRunning }
 
     val csv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { u -> if (u != null) vm.exportCsv(u) { toast(ctx, it) } }
+    val xlsx = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) { u -> if (u != null) vm.exportXlsx(u) { toast(ctx, it) } }
     val bak = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { u -> if (u != null) vm.backup(u) { toast(ctx, it) } }
     val res = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u -> if (u != null) vm.restore(u) { toast(ctx, it) } }
 
@@ -82,7 +83,8 @@ fun App(vm: AppViewModel = viewModel()) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     CField(value = city, onValueChange = { city = it; vm.set.city = it; vm.set.save() }, label = { Text("شهر (برای آب‌وهوا)") }, singleLine = true)
-                    OutlinedButton(onClick = { csv.launch("entekhab-orders.csv") }, modifier = Modifier.fillMaxWidth()) { Text("خروجی CSV (اکسل)") }
+                    OutlinedButton(onClick = { xlsx.launch("entekhab-orders.xlsx") }, modifier = Modifier.fillMaxWidth()) { Text("📥 دانلود Excel (.xlsx)") }
+                    OutlinedButton(onClick = { csv.launch("entekhab-orders.csv") }, modifier = Modifier.fillMaxWidth()) { Text("خروجی CSV") }
                     OutlinedButton(onClick = { bak.launch("entekhab-backup.json") }, modifier = Modifier.fillMaxWidth()) { Text("پشتیبان‌گیری") }
                     OutlinedButton(onClick = { res.launch(arrayOf("application/json", "text/plain", "*/*")) }, modifier = Modifier.fillMaxWidth()) { Text("بازیابی پشتیبان") }
                     OutlinedButton(onClick = { wipe = true }, modifier = Modifier.fillMaxWidth()) { Text("پاک کردن همهٔ سفارش‌ها", color = MaterialTheme.colorScheme.error) }

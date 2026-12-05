@@ -72,13 +72,13 @@ fun CalScreen(vm: AppViewModel, onOpen: (Long) -> Unit) {
             val day = JDate(y, m, sel.coerceIn(1, len))
             Text("${Jal.weekday(day)} $day", style = MaterialTheme.typography.titleMedium)
         }
-        val list = ev[y * 10000 + m * 100 + sel.coerceIn(1, len)].orEmpty()
+        val list = ev[y * 10000 + m * 100 + sel.coerceIn(1, len)].orEmpty().sortedBy { it.first.time }
         if (list.isEmpty()) item { Text("برنامه‌ای برای این روز نیست.") }
         items(list.size) { i ->
             val p = list[i]
             Card(Modifier.fillMaxWidth().clickable { onOpen(p.first.id) }) {
                 Column(Modifier.padding(10.dp)) {
-                    Text("${p.second}  ${p.first.customer}")
+                    Text("${p.second}  ${p.first.customer}" + if (p.first.time.isNotBlank()) " — ساعت ${p.first.time}" else "")
                     Text("${p.first.mobile}  ${p.first.job}", fontSize = 12.sp)
                 }
             }

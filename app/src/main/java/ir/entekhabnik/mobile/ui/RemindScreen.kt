@@ -180,8 +180,8 @@ fun RepliesTab(vm: AppViewModel) {
         }
     }
     reg?.let { p ->
-        RegisterDialog(p.second, parseDay(p.first.text)?.toString() ?: "", { reg = null }) { d, a, s, j, n ->
-            vm.register(p.second, d, a, s, j, n.ifBlank { p.first.text })
+        RegisterDialog(p.second, parseDay(p.first.text)?.toString() ?: "", { reg = null }, time = parseTime(p.first.text)) { d, a, s, j, n, t ->
+            vm.register(p.second, d, a, s, j, n.ifBlank { p.first.text }, t)
             vm.handleReply(p.first)
             reg = null
         }

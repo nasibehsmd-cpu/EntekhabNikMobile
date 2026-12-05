@@ -2,6 +2,8 @@ package ir.entekhabnik.mobile
 
 import android.content.Context
 import androidx.room.*
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "orders")
@@ -20,7 +22,8 @@ data class Order(
     val followDate: String = "",     // ستون «تاریخ» آخر
     val status: String = "باقی بماند",
     val nextDate: String = "",
-    val registered: Boolean = false  // true = در بخش «ثبت‌شده‌ها»
+    val registered: Boolean = false, // true = در بخش «ثبت‌شده‌ها»
+    @ColumnInfo(defaultValue = "''") val time: String = "" // ساعت سفارش، مثلاً 10:30
 )
 
 @Entity(tableName = "replies")
@@ -46,14 +49,20 @@ interface AppDao {
     @Query("UPDATE replies SET handled = 1 WHERE id = :id") suspend fun handleReply(id: Long)
 }
 
-@Database(entities = [Order::class, Reply::class], version = 1, exportSchema = false)
+@Database(entities = [Order::class, Reply::class], version = 2, exportSchema = false)
 abstract class AppDb : RoomDatabase() {
     abstract fun dao(): AppDao
 
     companion object {
         @Volatile private var inst: AppDb? = null
         fun get(c: Context): AppDb = inst ?: synchronized(this) {
-            inst ?: Room.databaseBuilder(c.applicationContext, AppDb::class.java, "entekhab.db").build().also { inst = it }
+            inst ?: Room.databaseBuilder(c.applicationContext, AppDb::class.java, "entekhab.db")
+                .addMigrations(object : Migration(1, 2) {
+                    override fun migrate(db: SupportSQLiteDatabase) {
+                        db.execSQL("ALTER TABLE orders ADD COLUMN time TEXT NOT NULL DEFAULT ''")
+                    }
+                })
+                .build().also { inst = it }
         }
     }
 }

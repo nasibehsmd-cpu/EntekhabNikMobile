@@ -30,7 +30,8 @@ fun DetailScreen(vm: AppViewModel, id: Long, onBack: () -> Unit) {
         item {
             Column {
                 KV("بخش", if (o.registered) "ثبت‌شده" else "سفارش‌ها")
-                KV("تاریخ نظافت", "${o.day} ${o.month}")
+                KV("تاریخ نظافت", (Jal.base(o.month, o.day)?.let { Jal.weekday(it) + " " } ?: "") + "${o.day} ${o.month}")
+                KV("ساعت", o.time)
                 KV("آدرس", o.address)
                 KV("مبلغ", if (o.amount > 0) money(o.amount) + " ریال" else "")
                 KV("موبایل", o.mobile); KV("ثابت", o.landline)
@@ -76,7 +77,7 @@ fun DetailScreen(vm: AppViewModel, id: Long, onBack: () -> Unit) {
             OutlinedButton(onClick = { confirmDel = true }, modifier = Modifier.fillMaxWidth()) { Text("🗑 حذف", color = MaterialTheme.colorScheme.error) }
         }
     }
-    if (reg) RegisterDialog(o, "", { reg = false }) { d, a, s, j, n -> vm.register(o, d, a, s, j, n); reg = false }
+    if (reg) RegisterDialog(o, "", { reg = false }) { d, a, s, j, n, t -> vm.register(o, d, a, s, j, n, t); reg = false }
     if (confirmDel) AlertDialog(
         onDismissRequest = { confirmDel = false },
         title = { Text("«${o.customer}» حذف شود؟") },

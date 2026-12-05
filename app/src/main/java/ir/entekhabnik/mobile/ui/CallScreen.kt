@@ -97,7 +97,7 @@ fun CallScreen(vm: AppViewModel) {
                 }
             }
             item { Text("انتخاب‌شده: ${sel.size} از ${rows.size} | ⚠️ یعنی شمارهٔ ناقص (قابل انتخاب نیست)") }
-            item { Box(Modifier.horizontalScroll(hs)) { HeaderRow(listOf("" to 48, "⭐" to 40, "روز" to 110, "تاریخ" to 60, "مشتری" to 120, "شماره" to 120, "نوع کار" to 90, "توضیحات" to 260)) } }
+            item { Box(Modifier.horizontalScroll(hs)) { HeaderRow(listOf("" to 48, "⭐" to 40, "روز" to 110, "تاریخ" to 60, "مشتری" to 120, "شماره" to 120, "پرسنل معرفی‌شده" to 130, "نوع کار" to 90, "توضیحات" to 260)) } }
             items(rows, key = { it.o.id }) { c ->
                 val p = callNumber(c.o)
                 Row(Modifier.horizontalScroll(hs), verticalAlignment = Alignment.CenterVertically) {
@@ -105,7 +105,7 @@ fun CallScreen(vm: AppViewModel) {
                         Checkbox(checked = sel[c.o.id] == true, enabled = p.isNotEmpty(), onCheckedChange = { if (it) sel[c.o.id] = true else sel.remove(c.o.id) })
                     }
                     Cell(if (c.prio) "⭐" else "", 40); Cell(c.o.month, 110); Cell(c.o.day, 60); Cell(c.o.customer, 120)
-                    Cell(if (p.isEmpty()) "⚠️ ناقص" else p, 120); Cell(c.o.job, 90); Cell(c.o.notes, 260)
+                    Cell(if (p.isEmpty()) "⚠️ ناقص" else p, 120); Cell(c.o.staff, 130); Cell(c.o.job, 90); Cell(c.o.notes, 260)
                 }
             }
             item {
@@ -148,7 +148,7 @@ fun CallScreen(vm: AppViewModel) {
         else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("مشتری ${idx + 1} از ${queue.size}")
             Text(o.customer, style = MaterialTheme.typography.headlineSmall)
-            KV("شماره", callNumber(o)); KV("آدرس", o.address); KV("نوع کار", o.job); KV("توضیحات", o.notes)
+            KV("شماره", callNumber(o)); KV("پرسنل معرفی‌شده", o.staff); KV("آدرس", o.address); KV("نوع کار", o.job); KV("توضیحات", o.notes)
             if (sims.size > 1) Dropdown("سیم‌کارت", sims[simIdx.coerceIn(0, sims.size - 1)].second, sims.map { it.second }, { simIdx = sims.indexOfFirst { s -> s.second == it }.coerceAtLeast(0) })
             Button(onClick = { placeCall(ctx, callNumber(o), sims.getOrNull(simIdx)?.first) }, modifier = Modifier.fillMaxWidth()) { Text("📞 تماس با ${callNumber(o)}") }
             CField(value = note, onValueChange = { note = it }, label = { Text("مشتری چه گفت؟") }, modifier = Modifier.fillMaxWidth())
@@ -173,8 +173,8 @@ fun CallScreen(vm: AppViewModel) {
         }
     }
     regFor?.let { r ->
-        RegisterDialog(r, "", { regFor = null }) { d, a, s, j, n ->
-            vm.register(r, d, a, s, j, n.ifBlank { note.trim() })
+        RegisterDialog(r, "", { regFor = null }) { d, a, s, j, n, t ->
+            vm.register(r, d, a, s, j, n.ifBlank { note.trim() }, t)
             regFor = null; note = ""; next = ""; idx++
         }
     }

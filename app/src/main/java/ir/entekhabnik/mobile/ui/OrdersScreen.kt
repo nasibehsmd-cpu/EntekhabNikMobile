@@ -11,7 +11,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import ir.entekhabnik.mobile.*
 
 val ORDER_COLS = listOf(
@@ -36,6 +38,7 @@ fun OrdersScreen(vm: AppViewModel, registered: Boolean, onOpen: (Long) -> Unit) 
         (month.isEmpty() || o.month == month) && (staff.isEmpty() || o.staff == staff) &&
             (q.isBlank() || listOf(o.customer, o.address, o.mobile, o.landline, o.job, o.notes).any { it.contains(q.trim()) })
     }
+    val cols = if (registered) ORDER_COLS + ("روز هفته" to 80) + ("ساعت" to 70) else ORDER_COLS
     val hs = rememberScrollState()
     Column(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (!registered) {
@@ -49,6 +52,16 @@ fun OrdersScreen(vm: AppViewModel, registered: Boolean, onOpen: (Long) -> Unit) 
             ) { Text("📋 چسباندن از اکسل") }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedButton(
+                onClick = { clip.setText(AnnotatedString(ordersTsv(list, false, registered))); toast(ctx, "${list.size} ردیف کپی شد؛ در اکسل Paste کن") },
+                modifier = Modifier.weight(1f)
+            ) { Text("📄 کپی برای اکسل", fontSize = 13.sp) }
+            OutlinedButton(
+                onClick = { clip.setText(AnnotatedString(ordersTsv(list, true, registered))); toast(ctx, "${list.size} ردیف با عنوان ستون‌ها کپی شد") },
+                modifier = Modifier.weight(1f)
+            ) { Text("با عنوان ستون‌ها", fontSize = 13.sp) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Dropdown("همهٔ ماه‌ها", month, listOf("") + months, { month = it }, Modifier.weight(1f))
             Dropdown("همهٔ پرسنل", staff, listOf("") + staffs, { staff = it }, Modifier.weight(1f))
         }
@@ -58,7 +71,7 @@ fun OrdersScreen(vm: AppViewModel, registered: Boolean, onOpen: (Long) -> Unit) 
         }
         Box(Modifier.weight(1f).fillMaxWidth().horizontalScroll(hs)) {
             Column(Modifier.fillMaxHeight()) {
-                HeaderRow(ORDER_COLS)
+                HeaderRow(cols)
                 LazyColumn(Modifier.weight(1f)) {
                     items(list, key = { it.id }) { o ->
                         Column {
@@ -66,6 +79,7 @@ fun OrdersScreen(vm: AppViewModel, registered: Boolean, onOpen: (Long) -> Unit) 
                                 Cell(o.month, 110); Cell(o.day, 60); Cell(o.customer, 120); Cell(o.address, 220)
                                 Cell(money(o.amount), 110); Cell(o.landline, 100); Cell(o.mobile, 110)
                                 Cell(o.staff, 130); Cell(o.job, 90); Cell(o.notes, 260); Cell(o.followDate, 100)
+                                if (registered) { Cell(Jal.base(o.month, o.day)?.let { Jal.weekday(it) } ?: "", 80); Cell(o.time, 70) }
                             }
                             Divider()
                         }
