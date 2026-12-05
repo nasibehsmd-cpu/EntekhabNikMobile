@@ -109,14 +109,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** سفارش از بخش «سفارش‌ها» به «ثبت‌شده‌ها» می‌رود */
-    fun register(o: Order, date: JDate, amount: Long, staff: String, job: String, note: String, time: String = "") = viewModelScope.launch {
+    fun register(o: Order, r: RegData) = viewModelScope.launch {
         val f = dao.get(o.id) ?: return@launch
         dao.updateOrder(
             f.copy(
-                registered = true, month = "${MONTHS[date.m - 1]} ${date.y}", day = date.d.toString(),
-                amount = amount, staff = staff, job = job, time = time, followDate = Jal.today().toString(),
+                registered = true, month = "${MONTHS[r.date.m - 1]} ${r.date.y}", day = r.date.d.toString(),
+                customer = r.customer.ifBlank { f.customer }, address = r.address,
+                amount = r.amount, staff = r.staff, job = r.job, time = r.time, followDate = Jal.today().toString(),
                 nextDate = "", status = "باقی بماند",
-                notes = if (note.isBlank()) f.notes else note
+                notes = if (r.note.isBlank()) f.notes else r.note
             )
         )
     }

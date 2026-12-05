@@ -4,6 +4,8 @@ import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.layout.*
@@ -65,8 +67,10 @@ fun KV(label: String, value: String) {
 }
 
 @Composable
-fun RegisterDialog(o: Order, date: String, onDismiss: () -> Unit, time: String = "", onOk: (JDate, Long, String, String, String, String) -> Unit) {
+fun RegisterDialog(o: Order, date: String, onDismiss: () -> Unit, time: String = "", onOk: (RegData) -> Unit) {
     val ctx = LocalContext.current
+    var name by remember { mutableStateOf(o.customer) }
+    var addr by remember { mutableStateOf(o.address) }
     var d by remember { mutableStateOf(date) }
     var tm by remember { mutableStateOf(time) }
     var amount by remember { mutableStateOf(if (o.amount > 0) o.amount.toString() else "") }
@@ -77,7 +81,9 @@ fun RegisterDialog(o: Order, date: String, onDismiss: () -> Unit, time: String =
         onDismissRequest = onDismiss,
         title = { Text("ثبت سفارش — ${o.customer}") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                CField(value = name, onValueChange = { name = it }, label = { Text("نام مشتری") }, singleLine = true)
+                CField(value = addr, onValueChange = { addr = it }, label = { Text("آدرس") })
                 CField(value = d, onValueChange = { d = it }, label = { Text("تاریخ نظافت (مثلاً 1405/09/20)") }, singleLine = true)
                 Jal.parse(d)?.let { Text("روز: ${Jal.weekday(it)}", fontSize = 14.sp, color = MaterialTheme.colorScheme.primary) }
                 CField(value = tm, onValueChange = { tm = it }, label = { Text("ساعت (مثلاً 10:30) — اختیاری") }, singleLine = true)
@@ -93,7 +99,7 @@ fun RegisterDialog(o: Order, date: String, onDismiss: () -> Unit, time: String =
                 val t = normTime(tm)
                 if (jd == null) toast(ctx, "تاریخ را درست وارد کن")
                 else if (t == null) toast(ctx, "ساعت را درست وارد کن (مثلاً 10:30)")
-                else onOk(jd, num(amount), staff.trim(), job.trim(), note.trim(), t)
+                else onOk(RegData(jd, num(amount), staff.trim(), job.trim(), note.trim(), t, name.trim(), addr.trim()))
             }) { Text("ثبت") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("انصراف") } }

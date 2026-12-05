@@ -8,6 +8,12 @@ import androidx.compose.runtime.setValue
 val CLOSED = setOf("نیاز ندارد", "شماره اشتباه")
 val STATUSES = listOf("باقی بماند", "پیگیری شد", "نیاز ندارد", "شماره اشتباه")
 
+/** اطلاعات فرم «ثبت سفارش»؛ نام، آدرس و مبلغ هم موقع ثبت قابل تغییرند */
+data class RegData(
+    val date: JDate, val amount: Long, val staff: String, val job: String,
+    val note: String, val time: String, val customer: String, val address: String
+)
+
 /** مشتری کاندید یادآوری یا تماس */
 data class Cand(val o: Order, val base: JDate, val due: JDate, val prio: Boolean, val hint: String, val late: Boolean)
 

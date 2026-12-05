@@ -173,8 +173,8 @@ fun CallScreen(vm: AppViewModel) {
         }
     }
     regFor?.let { r ->
-        RegisterDialog(r, "", { regFor = null }) { d, a, s, j, n, t ->
-            vm.register(r, d, a, s, j, n.ifBlank { note.trim() }, t)
+        RegisterDialog(r, "", { regFor = null }) { g ->
+            vm.register(r, g.copy(note = g.note.ifBlank { note.trim() }))
             regFor = null; note = ""; next = ""; idx++
         }
     }
