@@ -7,6 +7,7 @@ import android.telephony.SmsManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
@@ -34,8 +35,37 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val replies = dao.replies().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val set = Settings(ctx)
 
-    private fun stamp(old: String, text: String) =
-        (if (old.isBlank()) "" else old + "\n") + "${Jal.today()}: $text"
+    // وضعیت صفحه‌ها: با رفتن از صفحه‌ای به صفحهٔ دیگر پاک نمی‌شود
+    val ordFlt = arrayOf(OFlt(), OFlt())
+    val callFlt = Flt()
+    val smsFlt = Flt()
+    val callSel = mutableStateMapOf<Long, Boolean>()
+    val smsSel = mutableStateMapOf<Long, Boolean>()
+    var callKey by mutableStateOf("")
+    var smsKey by mutableStateOf("")
+    var remindTab by mutableIntStateOf(0)
+    var cStage by mutableIntStateOf(0)
+    var cQueue by mutableStateOf(listOf<Long>())
+    var cIdx by mutableIntStateOf(0)
+    var cSim by mutableIntStateOf(0)
+    var cNote by mutableStateOf("")
+    var cNext by mutableStateOf("")
+
+    /** توضیحات قبلی پاک می‌شود، متن جدید جایگزین می‌شود و ستون «تاریخ» آخر هم تاریخ شمسی امروز می‌شود */
+    fun setNotes(id: Long, text: String) = viewModelScope.launch {
+        val f = dao.get(id) ?: return@launch
+        dao.updateOrder(f.copy(notes = text, followDate = Jal.today().toString()))
+    }
+
+    fun setStatus(id: Long, status: String) = viewModelScope.launch {
+        val f = dao.get(id) ?: return@launch
+        dao.updateOrder(f.copy(status = status))
+    }
+
+    fun setNext(id: Long, next: String) = viewModelScope.launch {
+        val f = dao.get(id) ?: return@launch
+        dao.updateOrder(f.copy(nextDate = next))
+    }
 
     private fun key(o: Order) = "${o.month}|${o.day}|${o.customer}|${o.amount}|${o.mobile}"
 
@@ -65,12 +95,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** یادداشت با تاریخ روز به «توضیحات» اضافه می‌شود و ستون «تاریخ» آخر هم همان روز می‌شود */
+    /** اگر متنی داده شود جایگزین توضیحات قبلی می‌شود؛ ستون «تاریخ» آخر هم تاریخ شمسی امروز می‌شود */
     fun addNote(o: Order, text: String, status: String? = null, next: String? = null) = viewModelScope.launch {
         val f = dao.get(o.id) ?: return@launch
         dao.updateOrder(
             f.copy(
-                notes = stamp(f.notes, text), followDate = Jal.today().toString(),
+                notes = if (text.isBlank()) f.notes else text, followDate = Jal.today().toString(),
                 status = status ?: f.status, nextDate = next ?: f.nextDate
             )
         )
@@ -84,7 +114,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 registered = true, month = "${MONTHS[date.m - 1]} ${date.y}", day = date.d.toString(),
                 amount = amount, staff = staff, job = job, followDate = Jal.today().toString(),
                 nextDate = "", status = "باقی بماند",
-                notes = stamp(f.notes, if (note.isBlank()) "سفارش ثبت شد" else "سفارش ثبت شد: $note")
+                notes = if (note.isBlank()) f.notes else note
             )
         )
     }
@@ -122,7 +152,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 try {
                     sm.sendMultipartTextMessage(s.number, null, sm.divideMessage(s.text), null, null)
                     dao.get(s.id)?.let { f ->
-                        dao.updateOrder(f.copy(notes = stamp(f.notes, "📤 پیامک یادآوری ارسال شد"), followDate = Jal.today().toString()))
+                        dao.updateOrder(f.copy(followDate = Jal.today().toString()))
                     }
                     sendLog.add("✓ ${s.name}")
                 } catch (e: CancellationException) {

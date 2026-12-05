@@ -52,38 +52,43 @@ private val RES = listOf(
 fun CallScreen(vm: AppViewModel) {
     val ctx = LocalContext.current
     val orders by vm.orders.collectAsState()
-    val f = remember { Flt() }
-    val sel = remember { mutableStateMapOf<Long, Boolean>() }
+    val f = vm.callFlt
+    val sel = vm.callSel
     val hs = rememberScrollState()
-    var stage by remember { mutableIntStateOf(0) } // 0 انتخاب، 2 اجرا، 3 توقف
+    var stage by vm::cStage // 0 انتخاب، 2 اجرا، 3 توقف
     var confirm by remember { mutableStateOf(false) }
-    var queue by remember { mutableStateOf(listOf<Long>()) }
-    var idx by remember { mutableIntStateOf(0) }
+    var queue by vm::cQueue
+    var idx by vm::cIdx
     var sims by remember { mutableStateOf(listOf<Pair<PhoneAccountHandle, String>>()) }
-    var simIdx by remember { mutableIntStateOf(0) }
+    var simIdx by vm::cSim
     var regFor by remember { mutableStateOf<Order?>(null) }
-    var note by remember { mutableStateOf("") }
-    var next by remember { mutableStateOf("") }
+    var note by vm::cNote
+    var next by vm::cNext
     val all = remember(orders, vm.set.lateMonths) { candidates(orders, vm.set) }
     val rows = remember(all, f.month, f.day, f.until, f.win) { applyFilter(all, f) }
     val months = monthsOf(orders)
 
-    LaunchedEffect(rows, f.cnt) {
-        sel.clear()
-        val n = f.cnt.toIntOrNull() ?: 0
-        val seen = mutableSetOf<String>()
-        var k = 0
-        rows.forEach { c ->
-            val p = callNumber(c.o)
-            if (k < n && p.isNotEmpty() && seen.add(p)) { sel[c.o.id] = true; k++ }
+    val selKey = "${f.month}|${f.day}|${f.until}|${f.cnt}|${f.win}|${rows.isNotEmpty()}"
+    LaunchedEffect(selKey) {
+        if (vm.callKey != selKey) {
+            vm.callKey = selKey
+            sel.clear()
+            val n = f.cnt.toIntOrNull() ?: 0
+            val seen = mutableSetOf<String>()
+            var k = 0
+            rows.forEach { c ->
+                val p = callNumber(c.o)
+                if (k < n && p.isNotEmpty() && seen.add(p)) { sel[c.o.id] = true; k++ }
+            }
         }
     }
+    LaunchedEffect(Unit) { if (stage != 0 && sims.isEmpty()) sims = loadSims(ctx) }
     val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         sims = loadSims(ctx); simIdx = 0; idx = 0; stage = 2
     }
 
     if (stage == 0) {
-        LazyColumn(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyColumn(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item { FilterBar(f, months) }
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -146,15 +151,15 @@ fun CallScreen(vm: AppViewModel) {
             KV("شماره", callNumber(o)); KV("آدرس", o.address); KV("نوع کار", o.job); KV("توضیحات", o.notes)
             if (sims.size > 1) Dropdown("سیم‌کارت", sims[simIdx.coerceIn(0, sims.size - 1)].second, sims.map { it.second }, { simIdx = sims.indexOfFirst { s -> s.second == it }.coerceAtLeast(0) })
             Button(onClick = { placeCall(ctx, callNumber(o), sims.getOrNull(simIdx)?.first) }, modifier = Modifier.fillMaxWidth()) { Text("📞 تماس با ${callNumber(o)}") }
-            OutlinedTextField(value = note, onValueChange = { note = it }, label = { Text("مشتری چه گفت؟") }, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(value = next, onValueChange = { next = it }, label = { Text("پیگیری بعدی (شمسی) — اختیاری") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            CField(value = note, onValueChange = { note = it }, label = { Text("مشتری چه گفت؟") }, modifier = Modifier.fillMaxWidth())
+            CField(value = next, onValueChange = { next = it }, label = { Text("پیگیری بعدی (شمسی) — اختیاری") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             RES.forEach { r ->
                 OutlinedButton(
                     onClick = {
                         if (r.second == "REG") { regFor = o; return@OutlinedButton }
                         val nx = if (next.isBlank()) null else Jal.parse(next)?.toString()
                         if (next.isNotBlank() && nx == null) { toast(ctx, "تاریخ پیگیری درست نیست"); return@OutlinedButton }
-                        vm.addNote(o, "📞 ${r.first}" + if (note.isBlank()) "" else ": ${note.trim()}", r.second, nx)
+                        vm.addNote(o, if (note.isBlank()) "" else "${r.first}: ${note.trim()}", r.second, nx)
                         note = ""; next = ""; idx++
                     },
                     modifier = Modifier.fillMaxWidth()

@@ -3,12 +3,15 @@ package ir.entekhabnik.mobile.ui
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -42,9 +45,15 @@ fun App(vm: AppViewModel = viewModel()) {
             )
         },
         bottomBar = {
-            if (detail == null) NavigationBar {
+            if (detail == null) Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(vertical = 4.dp)) {
                 tabs.forEachIndexed { i, t ->
-                    NavigationBarItem(selected = tab == i, onClick = { tab = i }, icon = { Text(t.first, fontSize = 20.sp) }, label = { Text(t.second, fontSize = 11.sp) })
+                    Column(Modifier.weight(1f).clickable { tab = i }.padding(vertical = 2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(t.first, fontSize = 18.sp)
+                        Text(
+                            t.second, fontSize = 10.sp, fontWeight = if (tab == i) FontWeight.Bold else FontWeight.Normal,
+                            color = if (tab == i) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
         }
@@ -72,7 +81,7 @@ fun App(vm: AppViewModel = viewModel()) {
             title = { Text("تنظیمات و پشتیبان") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedTextField(value = city, onValueChange = { city = it; vm.set.city = it; vm.set.save() }, label = { Text("شهر (برای آب‌وهوا)") }, singleLine = true)
+                    CField(value = city, onValueChange = { city = it; vm.set.city = it; vm.set.save() }, label = { Text("شهر (برای آب‌وهوا)") }, singleLine = true)
                     OutlinedButton(onClick = { csv.launch("entekhab-orders.csv") }, modifier = Modifier.fillMaxWidth()) { Text("خروجی CSV (اکسل)") }
                     OutlinedButton(onClick = { bak.launch("entekhab-backup.json") }, modifier = Modifier.fillMaxWidth()) { Text("پشتیبان‌گیری") }
                     OutlinedButton(onClick = { res.launch(arrayOf("application/json", "text/plain", "*/*")) }, modifier = Modifier.fillMaxWidth()) { Text("بازیابی پشتیبان") }

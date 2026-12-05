@@ -11,6 +11,12 @@ val STATUSES = listOf("باقی بماند", "پیگیری شد", "نیاز ند
 /** مشتری کاندید یادآوری یا تماس */
 data class Cand(val o: Order, val base: JDate, val due: JDate, val prio: Boolean, val hint: String, val late: Boolean)
 
+class OFlt {
+    var month by mutableStateOf("")
+    var staff by mutableStateOf("")
+    var q by mutableStateOf("")
+}
+
 class Flt {
     var month by mutableStateOf("")
     var day by mutableStateOf("")

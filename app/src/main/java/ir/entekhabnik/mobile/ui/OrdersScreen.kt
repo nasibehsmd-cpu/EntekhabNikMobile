@@ -26,9 +26,10 @@ fun OrdersScreen(vm: AppViewModel, registered: Boolean, onOpen: (Long) -> Unit) 
     val clip = LocalClipboardManager.current
     val all by vm.orders.collectAsState()
     val orders = all.filter { it.registered == registered }
-    var month by remember { mutableStateOf("") }
-    var staff by remember { mutableStateOf("") }
-    var q by remember { mutableStateOf("") }
+    val fl = vm.ordFlt[if (registered) 1 else 0]
+    var month by fl::month
+    var staff by fl::staff
+    var q by fl::q
     val months = monthsOf(orders)
     val staffs = orders.map { it.staff }.filter { it.isNotBlank() }.distinct()
     val list = orders.filter { o ->
@@ -36,7 +37,7 @@ fun OrdersScreen(vm: AppViewModel, registered: Boolean, onOpen: (Long) -> Unit) 
             (q.isBlank() || listOf(o.customer, o.address, o.mobile, o.landline, o.job, o.notes).any { it.contains(q.trim()) })
     }
     val hs = rememberScrollState()
-    Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (!registered) {
             Button(
                 onClick = {
@@ -51,7 +52,7 @@ fun OrdersScreen(vm: AppViewModel, registered: Boolean, onOpen: (Long) -> Unit) 
             Dropdown("همهٔ ماه‌ها", month, listOf("") + months, { month = it }, Modifier.weight(1f))
             Dropdown("همهٔ پرسنل", staff, listOf("") + staffs, { staff = it }, Modifier.weight(1f))
         }
-        OutlinedTextField(value = q, onValueChange = { q = it }, label = { Text("جست‌وجو") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        CField(value = q, onValueChange = { q = it }, label = { Text("جست‌وجو") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         if (orders.isEmpty()) {
             Text(if (registered) "هنوز سفارشی ثبت نشده. وقتی مشتری سفارش بدهد اینجا دیده می‌شود." else "هنوز چیزی نیست. جدول اکسل را Copy کن و دکمهٔ بالا را بزن.")
         }

@@ -3,11 +3,16 @@ package ir.entekhabnik.mobile.ui
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -28,7 +33,7 @@ fun monthsOf(orders: List<Order>): List<String> =
 fun Dropdown(label: String, value: String, options: List<String>, onSelect: (String) -> Unit, modifier: Modifier = Modifier) {
     var open by remember { mutableStateOf(false) }
     Box(modifier) {
-        OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) { Text(value.ifEmpty { label }, maxLines = 1) }
+        OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth().height(36.dp), contentPadding = PaddingValues(horizontal = 8.dp)) { Text(value.ifEmpty { label }, maxLines = 1, fontSize = 13.sp) }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             options.forEach { op -> DropdownMenuItem(text = { Text(op.ifEmpty { label }) }, onClick = { onSelect(op); open = false }) }
         }
@@ -39,8 +44,8 @@ fun Dropdown(label: String, value: String, options: List<String>, onSelect: (Str
 fun Cell(t: String, w: Int, bold: Boolean = false, color: Color = Color.Unspecified) {
     Text(
         t.replace("\n", " | "),
-        modifier = Modifier.width(w.dp).padding(horizontal = 6.dp, vertical = 10.dp),
-        fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.width(w.dp).padding(horizontal = 6.dp, vertical = 5.dp),
+        fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
         fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal, color = color
     )
 }
@@ -72,11 +77,11 @@ fun RegisterDialog(o: Order, date: String, onDismiss: () -> Unit, onOk: (JDate, 
         title = { Text("ثبت سفارش — ${o.customer}") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedTextField(value = d, onValueChange = { d = it }, label = { Text("تاریخ نظافت (مثلاً 1405/09/20)") }, singleLine = true)
-                OutlinedTextField(value = amount, onValueChange = { amount = it }, label = { Text("مبلغ (ریال)") }, singleLine = true)
-                OutlinedTextField(value = staff, onValueChange = { staff = it }, label = { Text("پرسنل معرفی‌شده") }, singleLine = true)
-                OutlinedTextField(value = job, onValueChange = { job = it }, label = { Text("نوع کار") }, singleLine = true)
-                OutlinedTextField(value = note, onValueChange = { note = it }, label = { Text("توضیحات (اختیاری)") })
+                CField(value = d, onValueChange = { d = it }, label = { Text("تاریخ نظافت (مثلاً 1405/09/20)") }, singleLine = true)
+                CField(value = amount, onValueChange = { amount = it }, label = { Text("مبلغ (ریال)") }, singleLine = true)
+                CField(value = staff, onValueChange = { staff = it }, label = { Text("پرسنل معرفی‌شده") }, singleLine = true)
+                CField(value = job, onValueChange = { job = it }, label = { Text("نوع کار") }, singleLine = true)
+                CField(value = note, onValueChange = { note = it }, label = { Text("توضیحات (اختیاری)") })
             }
         },
         confirmButton = {
@@ -96,12 +101,28 @@ fun FilterBar(f: Flt, months: List<String>) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Dropdown("همهٔ ماه‌ها (بر اساس موعد)", f.month, listOf("") + months, { f.month = it }, Modifier.weight(1f))
-            OutlinedTextField(value = f.day, onValueChange = { f.day = it }, label = { Text("روز") }, singleLine = true, modifier = Modifier.width(84.dp))
+            CField(value = f.day, onValueChange = { f.day = it }, label = { Text("روز") }, singleLine = true, modifier = Modifier.width(84.dp))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            OutlinedTextField(value = f.until, onValueChange = { f.until = it }, label = { Text("تا تاریخ (شمسی)") }, singleLine = true, modifier = Modifier.weight(1f))
-            OutlinedTextField(value = f.cnt, onValueChange = { f.cnt = it }, label = { Text("تعداد") }, singleLine = true, modifier = Modifier.width(92.dp))
+            CField(value = f.until, onValueChange = { f.until = it }, label = { Text("تا تاریخ (شمسی)") }, singleLine = true, modifier = Modifier.weight(1f))
+            CField(value = f.cnt, onValueChange = { f.cnt = it }, label = { Text("تعداد") }, singleLine = true, modifier = Modifier.width(92.dp))
         }
         Dropdown("بازه", winLabels[winVals.indexOf(f.win).coerceAtLeast(0)], winLabels, { f.win = winVals[winLabels.indexOf(it)] })
+    }
+}
+
+/** کادر ورودی کوچک و جمع‌وجور (برچسب بالای کادر) */
+@Composable
+fun CField(value: String, onValueChange: (String) -> Unit, modifier: Modifier = Modifier, label: (@Composable () -> Unit)? = null, singleLine: Boolean = false) {
+    Column(modifier) {
+        if (label != null) ProvideTextStyle(MaterialTheme.typography.labelSmall) { Box(Modifier.padding(bottom = 2.dp)) { label() } }
+        BasicTextField(
+            value = value, onValueChange = onValueChange, singleLine = singleLine,
+            textStyle = TextStyle(fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface),
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 34.dp)
+                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
+                .padding(horizontal = 8.dp, vertical = 7.dp)
+        )
     }
 }

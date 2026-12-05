@@ -38,7 +38,7 @@ fun CalScreen(vm: AppViewModel, onOpen: (Long) -> Unit) {
     val cells = List(first) { 0 } + (1..len).toList()
     val weeks = cells.plus(List((7 - cells.size % 7) % 7) { 0 }).chunked(7)
 
-    LazyColumn(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyColumn(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OutlinedButton(onClick = { if (m == 1) { m = 12; y-- } else m-- }) { Text("›") }
@@ -85,7 +85,7 @@ fun CalScreen(vm: AppViewModel, onOpen: (Long) -> Unit) {
         }
         item {
             Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("🌤️ آب‌وهوا", style = MaterialTheme.typography.titleMedium)
                     Text(vm.weather)
                     TextButton(onClick = { vm.loadWeather() }) { Text("به‌روزرسانی") }

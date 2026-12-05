@@ -17,16 +17,16 @@ fun DetailScreen(vm: AppViewModel, id: Long, onBack: () -> Unit) {
     val orders by vm.orders.collectAsState()
     val o = orders.firstOrNull { it.id == id }
     if (o == null) { LaunchedEffect(Unit) { onBack() }; return }
-    var note by remember { mutableStateOf("") }
-    var status by remember(o.status) { mutableStateOf(o.status) }
-    var next by remember { mutableStateOf("") }
+    // توضیحات و پیگیری بعدی با هر تغییر خودکار ذخیره می‌شوند؛ نیازی به دکمه نیست
+    var text by remember(id) { mutableStateOf(o.notes) }
+    var next by remember(id) { mutableStateOf(o.nextDate) }
     var confirmDel by remember { mutableStateOf(false) }
     var reg by remember { mutableStateOf(false) }
     val number = callNumber(o)
 
-    LazyColumn(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyColumn(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         item { TextButton(onClick = onBack) { Text("→ بازگشت") } }
-        item { Text(o.customer, style = MaterialTheme.typography.headlineSmall) }
+        item { Text(o.customer, style = MaterialTheme.typography.titleLarge) }
         item {
             Column {
                 KV("بخش", if (o.registered) "ثبت‌شده" else "سفارش‌ها")
@@ -35,31 +35,28 @@ fun DetailScreen(vm: AppViewModel, id: Long, onBack: () -> Unit) {
                 KV("مبلغ", if (o.amount > 0) money(o.amount) + " ریال" else "")
                 KV("موبایل", o.mobile); KV("ثابت", o.landline)
                 KV("پرسنل معرفی‌شده", o.staff); KV("نوع کار", o.job)
-                KV("توضیحات", o.notes); KV("تاریخ", o.followDate)
-                KV("پیگیری بعدی", o.nextDate); KV("وضعیت", o.status)
+                KV("تاریخ", o.followDate)
                 if (number.isEmpty()) Text("⚠️ شمارهٔ ناقص است؛ برای تماس شماره را اصلاح کن.", color = MaterialTheme.colorScheme.error)
             }
         }
         item {
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("افزودن به توضیحات (مشتری چه گفت؟)")
-                    OutlinedTextField(value = note, onValueChange = { note = it }, modifier = Modifier.fillMaxWidth())
-                    Dropdown("وضعیت", status, STATUSES, { status = it })
-                    OutlinedTextField(value = next, onValueChange = { next = it }, label = { Text("پیگیری بعدی (مثلاً 1405/09/20) — اختیاری") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    Button(
-                        onClick = {
-                            if (note.isBlank()) { toast(ctx, "بنویس مشتری چه گفت"); return@Button }
-                            val nx = if (next.isBlank()) null else Jal.parse(next)?.toString()
-                            if (next.isNotBlank() && nx == null) { toast(ctx, "تاریخ پیگیری درست نیست"); return@Button }
-                            vm.addNote(o, note.trim(), status, nx)
-                            note = ""; next = ""
-                            toast(ctx, "ثبت شد — تاریخ: ${Jal.today()}")
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("ثبت (تاریخ امروز خودکار)") }
-                }
-            }
+            CField(
+                value = text,
+                onValueChange = { text = it; vm.setNotes(id, it) },
+                label = { Text("توضیحات (مشتری چه گفت؟) — خودکار ذخیره می‌شود و تاریخ امروز می‌نشیند") },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        item { Dropdown("وضعیت", o.status, STATUSES, { vm.setStatus(id, it) }) }
+        item {
+            CField(
+                value = next,
+                onValueChange = {
+                    next = it
+                    if (it.isBlank()) vm.setNext(id, "") else Jal.parse(it)?.let { d -> vm.setNext(id, d.toString()) }
+                },
+                label = { Text("پیگیری بعدی (مثلاً 1405/09/20)") }, singleLine = true, modifier = Modifier.fillMaxWidth()
+            )
         }
         item {
             Button(

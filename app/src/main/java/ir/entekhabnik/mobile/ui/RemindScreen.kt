@@ -21,7 +21,7 @@ import ir.entekhabnik.mobile.*
 @Composable
 fun RemindScreen(vm: AppViewModel) {
     val replies by vm.replies.collectAsState()
-    var tab by remember { mutableIntStateOf(0) }
+    var tab by vm::remindTab
     val pending = replies.count { !it.handled }
     Column(Modifier.fillMaxSize()) {
         TabRow(selectedTabIndex = tab) {
@@ -37,9 +37,9 @@ fun SendTab(vm: AppViewModel) {
     val ctx = LocalContext.current
     val orders by vm.orders.collectAsState()
     val set = vm.set
-    val f = remember { Flt() }
+    val f = vm.smsFlt
     val hs = rememberScrollState()
-    val sel = remember { mutableStateMapOf<Long, Boolean>() }
+    val sel = vm.smsSel
     var showTpl by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
     var delayText by remember { mutableStateOf(set.delaySec.toString()) }
@@ -49,20 +49,24 @@ fun SendTab(vm: AppViewModel) {
     val months = monthsOf(orders)
     val jobs = orders.map { it.job }.filter { it.isNotBlank() }.distinct()
 
-    LaunchedEffect(rows, f.cnt) {
-        sel.clear()
-        val n = f.cnt.toIntOrNull() ?: 0
-        var k = 0
-        rows.forEach { c -> if (k < n && smsNumber(c.o).isNotEmpty()) { sel[c.o.id] = true; k++ } }
+    val selKey = "${f.month}|${f.day}|${f.until}|${f.cnt}|${f.win}|${rows.isNotEmpty()}"
+    LaunchedEffect(selKey) {
+        if (vm.smsKey != selKey) {
+            vm.smsKey = selKey
+            sel.clear()
+            val n = f.cnt.toIntOrNull() ?: 0
+            var k = 0
+            rows.forEach { c -> if (k < n && smsNumber(c.o).isNotEmpty()) { sel[c.o.id] = true; k++ } }
+        }
     }
     val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
         if (r[Manifest.permission.SEND_SMS] == true) confirm = true else toast(ctx, "اجازهٔ ارسال پیامک داده نشد")
     }
 
-    LazyColumn(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyColumn(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (vm.sendLog.isNotEmpty() || vm.sendRunning) item {
             Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(if (vm.sendRunning) "در حال ارسال ${vm.sendIdx + 1} از ${vm.sendTotal} — برنامه را باز نگه دار" else "ارسال: ${vm.sendIdx} از ${vm.sendTotal}")
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (vm.sendRunning) OutlinedButton(onClick = { vm.stopSend() }) { Text("توقف") }
@@ -74,18 +78,18 @@ fun SendTab(vm: AppViewModel) {
         }
         item {
             Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("فاصلهٔ نظافت هر نوع کار (ماه)")
                     jobs.forEach { j ->
                         var t by remember(j, ver) { mutableStateOf(set.interval(j).toString()) }
-                        OutlinedTextField(value = t, onValueChange = { t = it; it.toIntOrNull()?.let { v -> set.setInterval(j, v) } }, label = { Text(j) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        CField(value = t, onValueChange = { t = it; it.toIntOrNull()?.let { v -> set.setInterval(j, v) } }, label = { Text(j) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     }
                     TextButton(onClick = { showTpl = !showTpl }) { Text(if (showTpl) "بستن متن پیام‌ها" else "ویرایش متن پیام‌ها") }
                     if (showTpl) {
                         Text("به‌جای {نام} و {کار}، نام مشتری و نوع کار گذاشته می‌شود.")
-                        OutlinedTextField(value = set.tplA, onValueChange = { set.tplA = it; set.save() }, label = { Text("پیام یادآوری عادی") }, modifier = Modifier.fillMaxWidth())
-                        OutlinedTextField(value = set.tplB, onValueChange = { set.tplB = it; set.save() }, label = { Text("پیام «مدت‌هاست خدمات نگرفته‌اید»") }, modifier = Modifier.fillMaxWidth())
-                        OutlinedTextField(
+                        CField(value = set.tplA, onValueChange = { set.tplA = it; set.save() }, label = { Text("پیام یادآوری عادی") }, modifier = Modifier.fillMaxWidth())
+                        CField(value = set.tplB, onValueChange = { set.tplB = it; set.save() }, label = { Text("پیام «مدت‌هاست خدمات نگرفته‌اید»") }, modifier = Modifier.fillMaxWidth())
+                        CField(
                             value = set.lateMonths.toString(),
                             onValueChange = { it.toIntOrNull()?.let { v -> set.lateMonths = v.coerceAtLeast(1); set.save() } },
                             label = { Text("پیام دوم وقتی بیش از چند ماه از موعد گذشته") }, singleLine = true, modifier = Modifier.fillMaxWidth()
@@ -134,7 +138,7 @@ fun SendTab(vm: AppViewModel) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("یک بار تأیید می‌کنی و پیام‌ها یکی‌یکی فرستاده می‌شوند. هر زمان بخواهی می‌توانی توقف کنی. برنامه باید باز بماند.")
-                OutlinedTextField(value = delayText, onValueChange = { delayText = it }, label = { Text("فاصلهٔ بین پیام‌ها (ثانیه)") }, singleLine = true)
+                CField(value = delayText, onValueChange = { delayText = it }, label = { Text("فاصلهٔ بین پیام‌ها (ثانیه)") }, singleLine = true)
             }
         },
         confirmButton = {
@@ -156,18 +160,18 @@ fun RepliesTab(vm: AppViewModel) {
     val replies by vm.replies.collectAsState()
     var reg by remember { mutableStateOf<Pair<Reply, Order>?>(null) }
     val list = replies.filter { !it.handled }
-    LazyColumn(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyColumn(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (list.isEmpty()) item { Text("پاسخ جدیدی نیست. وقتی مشتری به پیامک جواب بدهد اینجا می‌آید.") }
         items(list, key = { it.id }) { r ->
             val o = orders.filter { normPhone(it.mobile) == r.phone }.maxByOrNull { it.id }
             val d = remember(r.id) { parseDay(r.text) }
             Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(o?.customer ?: r.phone, style = MaterialTheme.typography.titleMedium)
                     Text(r.text)
                     if (d != null) Text("روز پیشنهادی: ${Jal.weekday(d)} $d")
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        OutlinedButton(onClick = { if (o != null) vm.addNote(o, "پاسخ پیامک: ${r.text}"); vm.handleReply(r) }) { Text("📝 توضیحات") }
+                        OutlinedButton(onClick = { if (o != null) vm.addNote(o, r.text); vm.handleReply(r) }) { Text("📝 توضیحات") }
                         Button(onClick = { if (o != null) reg = r to o }) { Text("✅ ثبت سفارش") }
                         TextButton(onClick = { vm.handleReply(r) }) { Text("نادیده") }
                     }
@@ -177,7 +181,7 @@ fun RepliesTab(vm: AppViewModel) {
     }
     reg?.let { p ->
         RegisterDialog(p.second, parseDay(p.first.text)?.toString() ?: "", { reg = null }) { d, a, s, j, n ->
-            vm.register(p.second, d, a, s, j, n.ifBlank { "پاسخ پیامک: ${p.first.text}" })
+            vm.register(p.second, d, a, s, j, n.ifBlank { p.first.text })
             vm.handleReply(p.first)
             reg = null
         }
