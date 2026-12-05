@@ -67,10 +67,11 @@ fun CallScreen(vm: AppViewModel) {
     var note by vm::cNote
     var next by vm::cNext
     val all = remember(orders, vm.set.lateMonths) { candidates(orders, vm.set) }
-    val rows = remember(all, f.month, f.day, f.until, f.win) { applyFilter(all, f) }
+    val rows = remember(all, f.month, f.job, f.day, f.until, f.win) { applyFilter(all, f) }
     val months = monthsOf(orders)
+    val jobs = orders.map { it.job }.filter { it.isNotBlank() }.distinct()
 
-    val selKey = "${f.month}|${f.day}|${f.until}|${f.cnt}|${f.win}|${rows.isNotEmpty()}"
+    val selKey = "${f.month}|${f.job}|${f.day}|${f.until}|${f.cnt}|${f.win}|${rows.isNotEmpty()}"
     LaunchedEffect(selKey) {
         if (vm.callKey != selKey) {
             vm.callKey = selKey
@@ -91,7 +92,7 @@ fun CallScreen(vm: AppViewModel) {
 
     if (stage == 0) {
         LazyColumn(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            item { FilterBar(f, months) }
+            item { FilterBar(f, months, jobs) }
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedButton(onClick = { sel.clear(); rows.forEach { if (callNumber(it.o).isNotEmpty()) sel[it.o.id] = true } }, modifier = Modifier.weight(1f)) { Text("انتخاب همه") }

@@ -8,7 +8,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
-/** پیامک‌های دریافتی از مشتریان شناخته‌شده را برای بخش «پاسخ‌ها» ذخیره می‌کند. */
+/** پاسخ پیامک مشتری‌های شناخته‌شده مستقیم در ستون «توضیحات» همان سفارش می‌نشیند و ستون «تاریخ» تاریخ شمسی امروز می‌شود. */
 class SmsReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
         val msgs = Telephony.Sms.Intents.getMessagesFromIntent(i) ?: return
@@ -17,10 +17,15 @@ class SmsReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 val dao = AppDb.get(c).dao()
-                val known = dao.ordersNow().map { normPhone(it.mobile) }.filter { it.isNotEmpty() }.toSet()
+                val all = dao.ordersNow()
                 for ((addr, list) in by) {
                     val p = normPhone(addr)
-                    if (p in known) dao.insertReply(Reply(phone = p, text = list.joinToString("") { it.messageBody ?: "" }, time = System.currentTimeMillis()))
+                    if (p.isEmpty()) continue
+                    val mine = all.filter { normPhone(it.mobile) == p }
+                    if (mine.isEmpty()) continue
+                    val target = mine.maxWithOrNull(compareBy<Order>({ Jal.base(it.month, it.day)?.key ?: 0 }, { it.id })) ?: continue
+                    val text = list.joinToString("") { it.messageBody ?: "" }.trim()
+                    if (text.isNotEmpty()) dao.updateOrder(target.copy(notes = text, followDate = Jal.today().toString()))
                 }
             } finally {
                 pr.finish()

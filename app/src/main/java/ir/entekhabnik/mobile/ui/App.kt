@@ -1,5 +1,7 @@
 package ir.entekhabnik.mobile.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -15,6 +17,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import ir.entekhabnik.mobile.AppViewModel
 
@@ -26,6 +29,11 @@ fun App(vm: AppViewModel = viewModel()) {
     var detail by remember { mutableStateOf<Long?>(null) }
     var settings by remember { mutableStateOf(false) }
     val view = LocalView.current
+    // برای ثبت خودکار پاسخ مشتری‌ها در «توضیحات» لازم است
+    val smsPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(Unit) {
+        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECEIVE_SMS) != PackageManager.PERMISSION_GRANTED) smsPerm.launch(Manifest.permission.RECEIVE_SMS)
+    }
     SideEffect { view.keepScreenOn = vm.sendRunning }
 
     val csv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { u -> if (u != null) vm.exportCsv(u) { toast(ctx, it) } }

@@ -1,17 +1,22 @@
 package ir.entekhabnik.mobile
 
 import android.app.Application
+import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.telephony.SmsManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -25,6 +30,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -168,6 +174,34 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             sendRunning = false
         }
+    }
+
+    // ---------- زمان‌بندی ارسال (WorkManager؛ حتی با برنامهٔ بسته اجرا می‌شود) ----------
+    private val prefs get() = ctx.getSharedPreferences("enik", Context.MODE_PRIVATE)
+    var schedCount by mutableIntStateOf(0)
+    var schedAt by mutableLongStateOf(0L)
+
+    fun refreshSched() {
+        val n = try { JSONArray(prefs.getString("outbox", "[]") ?: "[]").length() } catch (e: Exception) { 0 }
+        schedCount = n
+        schedAt = if (n > 0) prefs.getLong("outboxAt", 0L) else 0L
+    }
+
+    fun scheduleSend(items: List<SendItem>, at: Long) {
+        val arr = JSONArray()
+        items.forEach { arr.put(JSONObject().put("id", it.id).put("name", it.name).put("number", it.number).put("text", it.text)) }
+        prefs.edit().putString("outbox", arr.toString()).putLong("outboxAt", at).apply()
+        val req = OneTimeWorkRequestBuilder<SendWorker>()
+            .setInitialDelay((at - System.currentTimeMillis()).coerceAtLeast(0L), TimeUnit.MILLISECONDS).build()
+        WorkManager.getInstance(ctx).enqueueUniqueWork("enik-send", ExistingWorkPolicy.REPLACE, req)
+        refreshSched()
+    }
+
+    fun cancelSched() {
+        WorkManager.getInstance(ctx).cancelUniqueWork("enik-send")
+        WorkManager.getInstance(ctx).cancelUniqueWork("enik-send-cont")
+        prefs.edit().remove("outbox").remove("outboxAt").apply()
+        refreshSched()
     }
 
     // ---------- آب‌وهوا (Open-Meteo، بدون کلید) ----------

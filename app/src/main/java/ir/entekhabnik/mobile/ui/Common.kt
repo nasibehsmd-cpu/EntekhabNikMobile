@@ -11,6 +11,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -107,19 +108,22 @@ fun RegisterDialog(o: Order, date: String, onDismiss: () -> Unit, time: String =
 }
 
 @Composable
-fun FilterBar(f: Flt, months: List<String>) {
+fun FilterBar(f: Flt, months: List<String>, jobs: List<String>, full: Boolean = true) {
     val winLabels = listOf("رسیده یا گذشته", "تا ۷ روز", "تا ۳۰ روز", "تا ۹۰ روز")
     val winVals = listOf(0, 7, 30, 90)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
             Dropdown("همهٔ ماه‌ها (بر اساس موعد)", f.month, listOf("") + months, { f.month = it }, Modifier.weight(1f))
-            CField(value = f.day, onValueChange = { f.day = it }, label = { Text("روز") }, singleLine = true, modifier = Modifier.width(84.dp))
+            if (full) CField(value = f.day, onValueChange = { f.day = it }, label = { Text("روز") }, singleLine = true, modifier = Modifier.width(84.dp))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Dropdown("همهٔ انواع نظافت", f.job, listOf("") + jobs, { f.job = it }, Modifier.weight(1f))
+            Dropdown("بازه", winLabels[winVals.indexOf(f.win).coerceAtLeast(0)], winLabels, { f.win = winVals[winLabels.indexOf(it)] }, Modifier.weight(1f))
+        }
+        if (full) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
             CField(value = f.until, onValueChange = { f.until = it }, label = { Text("تا تاریخ (شمسی)") }, singleLine = true, modifier = Modifier.weight(1f))
             CField(value = f.cnt, onValueChange = { f.cnt = it }, label = { Text("تعداد") }, singleLine = true, modifier = Modifier.width(92.dp))
         }
-        Dropdown("بازه", winLabels[winVals.indexOf(f.win).coerceAtLeast(0)], winLabels, { f.win = winVals[winLabels.indexOf(it)] })
     }
 }
 

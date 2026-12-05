@@ -77,7 +77,7 @@ fun DetailScreen(vm: AppViewModel, id: Long, onBack: () -> Unit) {
             OutlinedButton(onClick = { confirmDel = true }, modifier = Modifier.fillMaxWidth()) { Text("🗑 حذف", color = MaterialTheme.colorScheme.error) }
         }
     }
-    if (reg) RegisterDialog(o, "", { reg = false }) { g -> vm.register(o, g); reg = false }
+    if (reg) RegisterDialog(o, parseDay(text)?.toString() ?: "", { reg = false }, time = parseTime(text)) { g -> vm.register(o, g); reg = false }
     if (confirmDel) AlertDialog(
         onDismissRequest = { confirmDel = false },
         title = { Text("«${o.customer}» حذف شود؟") },

@@ -86,6 +86,19 @@ object Jal {
 
     fun today() = fromMillis(System.currentTimeMillis())
 
+    /** زمان دقیق یک روز شمسی در ساعت و دقیقهٔ مشخص (میلی‌ثانیه) */
+    fun toMillisAt(j: JDate, h: Int, mi: Int): Long {
+        val c = PersianCalendar(); c.clear()
+        c.set(Calendar.YEAR, j.y); c.set(Calendar.MONTH, j.m - 1); c.set(Calendar.DAY_OF_MONTH, j.d)
+        c.set(Calendar.HOUR_OF_DAY, h); c.set(Calendar.MINUTE, mi)
+        return c.timeInMillis
+    }
+
+    fun timeStr(ms: Long): String {
+        val c = PersianCalendar(); c.timeInMillis = ms
+        return "%02d:%02d".format(Locale.US, c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE))
+    }
+
     fun monthLen(y: Int, m: Int): Int {
         val c = PersianCalendar(); c.clear()
         c.set(Calendar.YEAR, y); c.set(Calendar.MONTH, m - 1); c.set(Calendar.DAY_OF_MONTH, 1)

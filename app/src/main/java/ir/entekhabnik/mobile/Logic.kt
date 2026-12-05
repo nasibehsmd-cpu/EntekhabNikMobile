@@ -25,6 +25,7 @@ class OFlt {
 
 class Flt {
     var month by mutableStateOf("")
+    var job by mutableStateOf("")
     var day by mutableStateOf("")
     var until by mutableStateOf("")
     var cnt by mutableStateOf("")
@@ -61,6 +62,7 @@ fun applyFilter(all: List<Cand>, f: Flt): List<Cand> {
     val end = Jal.parse(f.until)?.key ?: Jal.addDays(today, f.win).key
     return all.filter { c ->
         (f.month.isEmpty() || c.o.month == f.month) &&
+            (f.job.isEmpty() || c.o.job == f.job) &&
             (f.day.isBlank() || fixDigits(c.o.day).trim() == fixDigits(f.day).trim()) &&
             (f.month.isNotEmpty() || c.prio || c.due.key <= end)
     }
