@@ -22,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import ir.entekhabnik.mobile.*
 
@@ -62,6 +63,7 @@ fun CallScreen(vm: AppViewModel) {
     var sims by remember { mutableStateOf(listOf<Pair<PhoneAccountHandle, String>>()) }
     var simIdx by vm::cSim
     var regFor by remember { mutableStateOf<Order?>(null) }
+    var delFor by remember { mutableStateOf<Order?>(null) }
     var note by vm::cNote
     var next by vm::cNext
     val all = remember(orders, vm.set.lateMonths) { candidates(orders, vm.set) }
@@ -166,11 +168,21 @@ fun CallScreen(vm: AppViewModel) {
                 ) { Text(r.first) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedButton(onClick = { idx++ }, modifier = Modifier.weight(1f)) { Text("رد کردن") }
-                OutlinedButton(onClick = { stage = 3 }, modifier = Modifier.weight(1f)) { Text("توقف") }
-                OutlinedButton(onClick = { stage = 0 }, modifier = Modifier.weight(1f)) { Text("لغو") }
+                OutlinedButton(onClick = { idx++ }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(4.dp)) { Text("رد کردن", fontSize = 12.sp) }
+                OutlinedButton(onClick = { stage = 3 }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(4.dp)) { Text("توقف", fontSize = 12.sp) }
+                OutlinedButton(onClick = { stage = 0 }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(4.dp)) { Text("لغو", fontSize = 12.sp) }
+                OutlinedButton(onClick = { delFor = o }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(4.dp)) { Text("🗑 حذف", fontSize = 12.sp, color = MaterialTheme.colorScheme.error) }
             }
         }
+    }
+    delFor?.let { d ->
+        AlertDialog(
+            onDismissRequest = { delFor = null },
+            title = { Text("«${d.customer}» حذف شود؟") },
+            text = { Text("از بخش سفارش‌ها هم حذف می‌شود و قابل بازگشت نیست.") },
+            confirmButton = { TextButton(onClick = { vm.delete(d); delFor = null; note = ""; next = "" }) { Text("بله، حذف شود") } },
+            dismissButton = { TextButton(onClick = { delFor = null }) { Text("انصراف") } }
+        )
     }
     regFor?.let { r ->
         RegisterDialog(r, "", { regFor = null }) { g ->
