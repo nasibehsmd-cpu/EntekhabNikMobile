@@ -20,6 +20,10 @@ fun DetailScreen(vm: AppViewModel, id: Long, onBack: () -> Unit) {
     // توضیحات و پیگیری بعدی با هر تغییر خودکار ذخیره می‌شوند؛ نیازی به دکمه نیست
     var text by remember(id) { mutableStateOf(o.notes) }
     var next by remember(id) { mutableStateOf(o.nextDate) }
+    var code by remember(id) { mutableStateOf(o.code) }
+    var tmT by remember(id) { mutableStateOf(o.time) }
+    var acc by remember(id) { mutableStateOf(if (o.account == 0L) "" else o.account.toString()) }
+    var rcv by remember(id) { mutableStateOf(o.received) }
     var confirmDel by remember { mutableStateOf(false) }
     var reg by remember { mutableStateOf(false) }
     val number = callNumber(o)
@@ -31,13 +35,20 @@ fun DetailScreen(vm: AppViewModel, id: Long, onBack: () -> Unit) {
             Column {
                 KV("بخش", if (o.registered) "ثبت‌شده" else "سفارش‌ها")
                 KV("تاریخ نظافت", (Jal.base(o.month, o.day)?.let { Jal.weekday(it) + " " } ?: "") + "${o.day} ${o.month}")
-                KV("ساعت", o.time)
                 KV("آدرس", o.address)
                 KV("مبلغ", if (o.amount > 0) money(o.amount) + " ریال" else "")
                 KV("موبایل", o.mobile); KV("ثابت", o.landline)
                 KV("پرسنل معرفی‌شده", o.staff); KV("نوع کار", o.job)
                 KV("تاریخ", o.followDate)
                 if (number.isEmpty()) Text("⚠️ شمارهٔ ناقص است؛ برای تماس شماره را اصلاح کن.", color = MaterialTheme.colorScheme.error)
+            }
+        }
+        if (o.registered) item {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                CField(value = code, onValueChange = { code = it; vm.update(id) { x -> x.copy(code = it) } }, label = { Text("کد پیگیری (لازم نیست پر شود)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                CField(value = tmT, onValueChange = { tmT = it; vm.update(id) { x -> x.copy(time = it) } }, label = { Text("تایم (مثلاً صبح۹)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                CField(value = acc, onValueChange = { acc = it; vm.update(id) { x -> x.copy(account = num(it)) } }, label = { Text("حساب (ریال)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                CField(value = rcv, onValueChange = { rcv = it; vm.update(id) { x -> x.copy(received = it) } }, label = { Text("دریافت شد") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             }
         }
         item {

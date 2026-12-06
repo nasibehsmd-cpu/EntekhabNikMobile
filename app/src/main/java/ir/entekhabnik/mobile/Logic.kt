@@ -11,7 +11,7 @@ val STATUSES = listOf("باقی بماند", "پیگیری شد", "نیاز ند
 /** اطلاعات فرم «ثبت سفارش»؛ نام، آدرس و مبلغ هم موقع ثبت قابل تغییرند */
 data class RegData(
     val date: JDate, val amount: Long, val staff: String, val job: String,
-    val note: String, val time: String, val customer: String, val address: String
+    val note: String, val time: String, val customer: String, val address: String, val account: Long = 0
 )
 
 /** مشتری کاندید یادآوری یا تماس */

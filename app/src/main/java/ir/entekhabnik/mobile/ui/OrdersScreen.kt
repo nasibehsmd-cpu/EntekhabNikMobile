@@ -16,6 +16,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ir.entekhabnik.mobile.*
 
+val REG_COLS = listOf(
+    "کد پیگیری" to 90, "روز" to 80, "تاریخ" to 60, "مشتری" to 120, "آدرس" to 240, "مبلغ" to 100, "ثابت" to 100,
+    "موبایل" to 110, "پرسنل معرفی‌شده" to 130, "نوع کار" to 90, "تایم" to 80, "توضیحات" to 240, "حساب" to 100, "دریافت شد" to 90
+)
+
 val ORDER_COLS = listOf(
     "روز" to 110, "تاریخ" to 60, "مشتری" to 120, "آدرس" to 220, "مبلغ (ریال)" to 110,
     "ثابت" to 100, "موبایل" to 110, "پرسنل معرفی‌شده" to 130, "نوع کار" to 90, "توضیحات" to 260, "تاریخ" to 100
@@ -38,7 +43,7 @@ fun OrdersScreen(vm: AppViewModel, registered: Boolean, onOpen: (Long) -> Unit) 
         (month.isEmpty() || o.month == month) && (staff.isEmpty() || o.staff == staff) &&
             (q.isBlank() || listOf(o.customer, o.address, o.mobile, o.landline, o.job, o.notes).any { it.contains(q.trim()) })
     }
-    val cols = if (registered) ORDER_COLS + ("روز هفته" to 80) + ("ساعت" to 70) else ORDER_COLS
+    val cols = if (registered) REG_COLS else ORDER_COLS
     val hs = rememberScrollState()
     Column(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (!registered) {
@@ -53,11 +58,11 @@ fun OrdersScreen(vm: AppViewModel, registered: Boolean, onOpen: (Long) -> Unit) 
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             OutlinedButton(
-                onClick = { clip.setText(AnnotatedString(ordersTsv(list, false, registered))); toast(ctx, "${list.size} ردیف کپی شد؛ در اکسل Paste کن") },
+                onClick = { clip.setText(AnnotatedString((if (registered) regTsv(list, false) else ordersTsv(list, false)))); toast(ctx, "${list.size} ردیف کپی شد؛ در اکسل Paste کن") },
                 modifier = Modifier.weight(1f)
             ) { Text("📄 کپی برای اکسل", fontSize = 13.sp) }
             OutlinedButton(
-                onClick = { clip.setText(AnnotatedString(ordersTsv(list, true, registered))); toast(ctx, "${list.size} ردیف با عنوان ستون‌ها کپی شد") },
+                onClick = { clip.setText(AnnotatedString((if (registered) regTsv(list, true) else ordersTsv(list, true)))); toast(ctx, "${list.size} ردیف با عنوان ستون‌ها کپی شد") },
                 modifier = Modifier.weight(1f)
             ) { Text("با عنوان ستون‌ها", fontSize = 13.sp) }
         }
@@ -76,10 +81,16 @@ fun OrdersScreen(vm: AppViewModel, registered: Boolean, onOpen: (Long) -> Unit) 
                     items(list, key = { it.id }) { o ->
                         Column {
                             Row(Modifier.clickable { onOpen(o.id) }) {
-                                Cell(o.month, 110); Cell(o.day, 60); Cell(o.customer, 120); Cell(o.address, 220)
-                                Cell(money(o.amount), 110); Cell(o.landline, 100); Cell(o.mobile, 110)
-                                Cell(o.staff, 130); Cell(o.job, 90); Cell(o.notes, 260); Cell(o.followDate, 100)
-                                if (registered) { Cell(Jal.base(o.month, o.day)?.let { Jal.weekday(it) } ?: "", 80); Cell(o.time, 70) }
+                                if (registered) {
+                                    Cell(o.code, 90); Cell(Jal.base(o.month, o.day)?.let { Jal.weekday(it) } ?: "", 80); Cell(o.day, 60)
+                                    Cell(o.customer, 120); Cell(o.address, 240); Cell(money(o.amount), 100); Cell(o.landline, 100)
+                                    Cell(o.mobile, 110); Cell(o.staff, 130); Cell(o.job, 90); Cell(o.time, 80)
+                                    Cell(o.notes, 240); Cell(money(o.account), 100); Cell(o.received, 90)
+                                } else {
+                                    Cell(o.month, 110); Cell(o.day, 60); Cell(o.customer, 120); Cell(o.address, 220)
+                                    Cell(money(o.amount), 110); Cell(o.landline, 100); Cell(o.mobile, 110)
+                                    Cell(o.staff, 130); Cell(o.job, 90); Cell(o.notes, 260); Cell(o.followDate, 100)
+                                }
                             }
                             Divider()
                         }
@@ -87,6 +98,6 @@ fun OrdersScreen(vm: AppViewModel, registered: Boolean, onOpen: (Long) -> Unit) 
                 }
             }
         }
-        Text("${list.size} مورد | جمع مبلغ: ${money(list.sumOf { it.amount })} ریال")
+        Text("${list.size} مورد | جمع مبلغ: ${money(list.sumOf { it.amount })} ریال" + if (registered) " | جمع حساب: ${money(list.sumOf { it.account })} ریال" else "")
     }
 }

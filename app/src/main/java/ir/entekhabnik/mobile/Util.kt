@@ -209,17 +209,33 @@ fun noteHint(notes: String, today: JDate): Hint {
 private fun tsvField(s: String): String =
     if (s.contains('\t') || s.contains('\n') || s.contains('"')) "\"" + s.replace("\"", "\"\"") + "\"" else s
 
-/** متن قابل Paste در اکسل با همان ترتیب ستون‌ها */
-fun ordersTsv(list: List<Order>, header: Boolean, withTime: Boolean = false): String {
+/** سفارش‌ها: ۱۱ ستون مثل اکسل خودت */
+fun ordersTsv(list: List<Order>, header: Boolean): String {
     val sb = StringBuilder()
-    if (header) sb.append("روز\tتاریخ\tمشتری\tآدرس\tمبلغ (ریال)\tثابت\tموبایل\tپرسنل معرفی‌شده\tنوع کار\tتوضیحات\tتاریخ" + (if (withTime) "\tساعت" else "") + "\n")
+    if (header) sb.append("روز\tتاریخ\tمشتری\tآدرس\tمبلغ (ریال)\tثابت\tموبایل\tپرسنل معرفی‌شده\tنوع کار\tتوضیحات\tتاریخ\n")
     for (o in list) {
         sb.append(
             listOf(o.month, o.day, o.customer, o.address, o.amount.toString(), o.landline, o.mobile, o.staff, o.job, o.notes, o.followDate)
-                .plus(if (withTime) listOf(o.time) else emptyList())
                 .joinToString("\t") { tsvField(it) }
         ).append('\n')
     }
+    return sb.toString()
+}
+
+/** ثبت‌شده‌ها: ۱۴ ستون به این ترتیب */
+val REG_HEAD = listOf("کد پیگیری", "روز", "تاریخ", "مشتری", "آدرس", "مبلغ", "ثابت", "موبایل", "پرسنل معرفی‌شده", "نوع کار", "تایم", "توضیحات", "حساب", "دریافت شد")
+
+/** «روز» = نام روز هفته (مثلاً یکشنبه) و «تاریخ» = شمارهٔ روز ماه */
+fun regRow(o: Order): List<String> = listOf(
+    o.code, Jal.base(o.month, o.day)?.let { Jal.weekday(it) } ?: "", o.day, o.customer, o.address,
+    if (o.amount == 0L) "" else o.amount.toString(), o.landline, o.mobile, o.staff, o.job, o.time, o.notes,
+    if (o.account == 0L) "" else o.account.toString(), o.received
+)
+
+fun regTsv(list: List<Order>, header: Boolean): String {
+    val sb = StringBuilder()
+    if (header) sb.append(REG_HEAD.joinToString("\t")).append('\n')
+    for (o in list) sb.append(regRow(o).joinToString("\t") { tsvField(it) }).append('\n')
     return sb.toString()
 }
 
@@ -234,8 +250,24 @@ fun normTime(s: String): String? {
     return "%02d:%02d".format(Locale.US, h, mi)
 }
 
-/** ساعت را از متن پاسخ مشتری می‌خواند، مثلاً «ساعت ۱۰» یا «ساعت 10:30» */
+private fun faDigits(s: String) = s.map { if (it in '0'..'9') '۰' + (it - '0') else it }.joinToString("")
+
+/** تایم را از متن پاسخ مشتری می‌خواند: «صبح ۹» ← صبح۹ ، «ساعت 10:30» ← 10:30 */
 fun parseTime(raw: String): String {
-    val m = Regex("ساعت\\s*(\\d{1,2})(?:[:.](\\d{2}))?").find(fixDigits(raw)) ?: return ""
-    return normTime(m.groupValues[1] + (if (m.groupValues[2].isNotEmpty()) ":" + m.groupValues[2] else "")) ?: ""
+    val t = fixDigits(raw)
+    val m = Regex("(صبح|ظهر|عصر|شب)?\\s*ساعت\\s*(\\d{1,2})(?:[:.](\\d{2}))?").find(t)
+        ?: Regex("(صبح|ظهر|عصر|شب)\\s*(\\d{1,2})(?:[:.](\\d{2}))?").find(t)
+        ?: return ""
+    val period = m.groupValues[1]
+    val hm = m.groupValues[2] + (if (m.groupValues[3].isNotEmpty()) ":" + m.groupValues[3] else "")
+    return if (period.isNotEmpty()) period + faDigits(hm) else (normTime(hm) ?: "")
+}
+
+/** کلید مرتب‌سازی برای تایم‌های متنی مثل «صبح۹»؛ تایم خالی آخر می‌رود */
+fun timeKey(t: String): Int {
+    val d = Regex("(\\d{1,2})(?::(\\d{2}))?").find(fixDigits(t)) ?: return 9999
+    var h = d.groupValues[1].toInt()
+    val mi = d.groupValues[2].ifEmpty { "0" }.toInt()
+    if ((t.contains("عصر") || t.contains("شب")) && h < 12) h += 12
+    return h * 60 + mi
 }

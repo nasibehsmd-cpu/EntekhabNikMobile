@@ -75,6 +75,7 @@ fun RegisterDialog(o: Order, date: String, onDismiss: () -> Unit, time: String =
     var d by remember { mutableStateOf(date) }
     var tm by remember { mutableStateOf(time) }
     var amount by remember { mutableStateOf(if (o.amount > 0) o.amount.toString() else "") }
+    var acc by remember { mutableStateOf("") }
     var staff by remember { mutableStateOf(o.staff) }
     var job by remember { mutableStateOf(o.job) }
     var note by remember { mutableStateOf("") }
@@ -87,8 +88,9 @@ fun RegisterDialog(o: Order, date: String, onDismiss: () -> Unit, time: String =
                 CField(value = addr, onValueChange = { addr = it }, label = { Text("آدرس") })
                 CField(value = d, onValueChange = { d = it }, label = { Text("تاریخ نظافت (مثلاً 1405/09/20)") }, singleLine = true)
                 Jal.parse(d)?.let { Text("روز: ${Jal.weekday(it)}", fontSize = 14.sp, color = MaterialTheme.colorScheme.primary) }
-                CField(value = tm, onValueChange = { tm = it }, label = { Text("ساعت (مثلاً 10:30) — اختیاری") }, singleLine = true)
+                CField(value = tm, onValueChange = { tm = it }, label = { Text("تایم (مثلاً صبح۹ یا 10:30) — اختیاری") }, singleLine = true)
                 CField(value = amount, onValueChange = { amount = it }, label = { Text("مبلغ (ریال)") }, singleLine = true)
+                CField(value = acc, onValueChange = { acc = it }, label = { Text("حساب (ریال) — اختیاری") }, singleLine = true)
                 CField(value = staff, onValueChange = { staff = it }, label = { Text("پرسنل معرفی‌شده") }, singleLine = true)
                 CField(value = job, onValueChange = { job = it }, label = { Text("نوع کار") }, singleLine = true)
                 CField(value = note, onValueChange = { note = it }, label = { Text("توضیحات (اختیاری)") })
@@ -97,10 +99,8 @@ fun RegisterDialog(o: Order, date: String, onDismiss: () -> Unit, time: String =
         confirmButton = {
             TextButton(onClick = {
                 val jd = Jal.parse(d)
-                val t = normTime(tm)
                 if (jd == null) toast(ctx, "تاریخ را درست وارد کن")
-                else if (t == null) toast(ctx, "ساعت را درست وارد کن (مثلاً 10:30)")
-                else onOk(RegData(jd, num(amount), staff.trim(), job.trim(), note.trim(), t, name.trim(), addr.trim()))
+                else onOk(RegData(jd, num(amount), staff.trim(), job.trim(), note.trim(), tm.trim(), name.trim(), addr.trim(), num(acc)))
             }) { Text("ثبت") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("انصراف") } }

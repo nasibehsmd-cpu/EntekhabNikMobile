@@ -23,7 +23,16 @@ import ir.entekhabnik.mobile.*
 
 @Composable
 fun RemindScreen(vm: AppViewModel) {
-    SendTab(vm)
+    val replies by vm.replies.collectAsState()
+    var tab by vm::remindTab
+    val pending = replies.count { !it.handled }
+    Column(Modifier.fillMaxSize()) {
+        TabRow(selectedTabIndex = tab) {
+            Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("پیام‌ها") })
+            Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("پاسخ‌ها ($pending)") })
+        }
+        if (tab == 0) SendTab(vm) else RepliesTab(vm)
+    }
 }
 
 @Composable
@@ -167,4 +176,40 @@ fun SendTab(vm: AppViewModel) {
         },
         dismissButton = { TextButton(onClick = { confirm = false }) { Text("انصراف") } }
     )
+}
+
+@Composable
+fun RepliesTab(vm: AppViewModel) {
+    val orders by vm.orders.collectAsState()
+    val replies by vm.replies.collectAsState()
+    var reg by remember { mutableStateOf<Pair<Reply, Order>?>(null) }
+    val list = replies.filter { !it.handled }
+    LazyColumn(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (list.isEmpty()) item { Text("پاسخ جدیدی نیست. وقتی مشتری به پیامک جواب بدهد اینجا می‌آید و در «توضیحات» سفارشش هم ثبت می‌شود.") }
+        items(list, key = { it.id }) { r ->
+            val mine = orders.filter { normPhone(it.mobile) == r.phone }
+            val o = mine.filter { !it.registered }.maxByOrNull { it.id } ?: mine.maxByOrNull { it.id }
+            val d = remember(r.id) { parseDay(r.text) }
+            val tm = remember(r.id) { parseTime(r.text) }
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(o?.customer ?: r.phone, style = MaterialTheme.typography.titleMedium)
+                    Text(r.text)
+                    if (d != null) Text("روز پیشنهادی: ${Jal.weekday(d)} $d" + if (tm.isNotEmpty()) " — $tm" else "")
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        OutlinedButton(onClick = { if (o != null) vm.addNote(o, r.text); vm.handleReply(r) }) { Text("📝 توضیحات") }
+                        Button(onClick = { if (o != null) reg = r to o }) { Text("✅ ثبت سفارش") }
+                        TextButton(onClick = { vm.handleReply(r) }) { Text("نادیده") }
+                    }
+                }
+            }
+        }
+    }
+    reg?.let { p ->
+        RegisterDialog(p.second, parseDay(p.first.text)?.toString() ?: "", { reg = null }, time = parseTime(p.first.text)) { g ->
+            vm.register(p.second, g.copy(note = g.note.ifBlank { p.first.text }))
+            vm.handleReply(p.first)
+            reg = null
+        }
+    }
 }

@@ -65,6 +65,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         dao.updateOrder(f.copy(notes = text, followDate = Jal.today().toString()))
     }
 
+    /** تغییر دلخواه یک سفارش (کد پیگیری، حساب، دریافت شد، تایم) */
+    fun update(id: Long, f: (Order) -> Order) = viewModelScope.launch {
+        val o = dao.get(id) ?: return@launch
+        dao.updateOrder(f(o))
+    }
+
     fun setStatus(id: Long, status: String) = viewModelScope.launch {
         val f = dao.get(id) ?: return@launch
         dao.updateOrder(f.copy(status = status))
@@ -121,7 +127,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             f.copy(
                 registered = true, month = "${MONTHS[r.date.m - 1]} ${r.date.y}", day = r.date.d.toString(),
                 customer = r.customer.ifBlank { f.customer }, address = r.address,
-                amount = r.amount, staff = r.staff, job = r.job, time = r.time, followDate = Jal.today().toString(),
+                amount = r.amount, staff = r.staff, job = r.job, time = r.time, account = if (r.account != 0L) r.account else f.account, followDate = Jal.today().toString(),
                 nextDate = "", status = "باقی بماند",
                 notes = if (r.note.isBlank()) f.notes else r.note
             )
@@ -248,9 +254,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val all = dao.ordersNow()
             ctx.contentResolver.openOutputStream(uri)!!.bufferedWriter().use { w ->
                 w.write("\uFEFF")
-                w.write("روز,تاریخ,مشتری,آدرس,مبلغ (ریال),ثابت,موبایل,پرسنل معرفی‌شده,نوع کار,توضیحات,تاریخ,بخش,ساعت\n")
+                w.write("روز,تاریخ,مشتری,آدرس,مبلغ (ریال),ثابت,موبایل,پرسنل معرفی‌شده,نوع کار,توضیحات,تاریخ,بخش,ساعت,کد پیگیری,حساب,دریافت شد\n")
                 for (o in all) w.write(
-                    listOf(o.month, o.day, o.customer, o.address, o.amount.toString(), o.landline, o.mobile, o.staff, o.job, o.notes, o.followDate, if (o.registered) "ثبت‌شده" else "سفارش", o.time)
+                    listOf(o.month, o.day, o.customer, o.address, o.amount.toString(), o.landline, o.mobile, o.staff, o.job, o.notes, o.followDate, if (o.registered) "ثبت‌شده" else "سفارش", o.time, o.code, o.account.toString(), o.received)
                         .joinToString(",") { csv(it) } + "\n"
                 )
             }
@@ -280,10 +286,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val text = try {
             val all = dao.ordersNow()
             val head = listOf<Any>("روز", "تاریخ", "مشتری", "آدرس", "مبلغ (ریال)", "ثابت", "موبایل", "پرسنل معرفی‌شده", "نوع کار", "توضیحات", "تاریخ")
-            fun rows(reg: Boolean): List<List<Any>> = listOf(if (reg) head + "ساعت" else head) + all.filter { it.registered == reg }.map { o ->
-                listOf<Any>(o.month, o.day, o.customer, o.address, o.amount, o.landline, o.mobile, o.staff, o.job, o.notes, o.followDate) +
-                    (if (reg) listOf<Any>(o.time) else emptyList())
-            }
+            fun rows(reg: Boolean): List<List<Any>> =
+                if (reg) listOf<List<Any>>(REG_HEAD) + all.filter { it.registered }.map { o ->
+                    regRow(o).mapIndexed { i, v -> if ((i == 5 || i == 12) && v.isNotEmpty()) v.toLong() else v }
+                }
+                else listOf(head) + all.filter { !it.registered }.map { o ->
+                    listOf<Any>(o.month, o.day, o.customer, o.address, o.amount, o.landline, o.mobile, o.staff, o.job, o.notes, o.followDate)
+                }
             val sheets = listOf("سفارش‌ها" to rows(false), "ثبت‌شده‌ها" to rows(true))
             val hdr = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
             ZipOutputStream(ctx.contentResolver.openOutputStream(uri)!!).use { z ->
@@ -309,7 +318,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 JSONObject().put("id", o.id).put("month", o.month).put("day", o.day).put("customer", o.customer)
                     .put("address", o.address).put("amount", o.amount).put("landline", o.landline).put("mobile", o.mobile)
                     .put("staff", o.staff).put("job", o.job).put("notes", o.notes).put("followDate", o.followDate)
-                    .put("status", o.status).put("nextDate", o.nextDate).put("registered", o.registered).put("time", o.time)
+                    .put("status", o.status).put("nextDate", o.nextDate).put("registered", o.registered).put("time", o.time).put("code", o.code).put("account", o.account).put("received", o.received)
             )
             ctx.contentResolver.openOutputStream(uri)!!.bufferedWriter().use { it.write(JSONObject().put("orders", arr).toString()) }
             "پشتیبان ذخیره شد"
@@ -328,7 +337,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     address = j.optString("address"), amount = j.optLong("amount"), landline = j.optString("landline"),
                     mobile = j.optString("mobile"), staff = j.optString("staff"), job = j.optString("job"),
                     notes = j.optString("notes"), followDate = j.optString("followDate"), status = j.optString("status", "باقی بماند"),
-                    nextDate = j.optString("nextDate"), registered = j.optBoolean("registered"), time = j.optString("time")
+                    nextDate = j.optString("nextDate"), registered = j.optBoolean("registered"), time = j.optString("time"),
+                    code = j.optString("code"), account = j.optLong("account"), received = j.optString("received")
                 )
             }
             dao.clearOrders(); dao.insertOrders(list)
