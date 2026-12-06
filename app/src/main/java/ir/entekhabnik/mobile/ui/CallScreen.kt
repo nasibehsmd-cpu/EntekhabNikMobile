@@ -67,23 +67,14 @@ fun CallScreen(vm: AppViewModel) {
     var note by vm::cNote
     var next by vm::cNext
     val all = remember(orders, vm.set.lateMonths) { candidates(orders, vm.set) }
-    val rows = remember(all, f.month, f.job, f.day, f.until, f.win) { applyFilter(all, f) }
+    val rows = remember(all, f.month, f.job, f.staff, f.win) { applyFilter(all, f) }
     val months = monthsOf(orders)
     val jobs = orders.map { it.job }.filter { it.isNotBlank() }.distinct()
+    val staffs = orders.map { it.staff }.filter { it.isNotBlank() }.distinct()
 
-    val selKey = "${f.month}|${f.job}|${f.day}|${f.until}|${f.cnt}|${f.win}|${rows.isNotEmpty()}"
+    val selKey = "${f.month}|${f.job}|${f.staff}|${f.win}"
     LaunchedEffect(selKey) {
-        if (vm.callKey != selKey) {
-            vm.callKey = selKey
-            sel.clear()
-            val n = f.cnt.toIntOrNull() ?: 0
-            val seen = mutableSetOf<String>()
-            var k = 0
-            rows.forEach { c ->
-                val p = callNumber(c.o)
-                if (k < n && p.isNotEmpty() && seen.add(p)) { sel[c.o.id] = true; k++ }
-            }
-        }
+        if (vm.callKey != selKey) { vm.callKey = selKey; sel.clear() }
     }
     LaunchedEffect(Unit) { if (stage != 0 && sims.isEmpty()) sims = loadSims(ctx) }
     val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -92,7 +83,7 @@ fun CallScreen(vm: AppViewModel) {
 
     if (stage == 0) {
         LazyColumn(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            item { FilterBar(f, months, jobs) }
+            item { FilterBar(f, months, jobs, full = false, staffs = staffs) }
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedButton(onClick = { sel.clear(); rows.forEach { if (callNumber(it.o).isNotEmpty()) sel[it.o.id] = true } }, modifier = Modifier.weight(1f)) { Text("انتخاب همه") }
@@ -100,15 +91,15 @@ fun CallScreen(vm: AppViewModel) {
                 }
             }
             item { Text("انتخاب‌شده: ${sel.size} از ${rows.size} | ⚠️ یعنی شمارهٔ ناقص (قابل انتخاب نیست)") }
-            item { Box(Modifier.horizontalScroll(hs)) { HeaderRow(listOf("" to 48, "⭐" to 40, "روز" to 110, "تاریخ" to 60, "مشتری" to 120, "شماره" to 120, "پرسنل معرفی‌شده" to 130, "نوع کار" to 90, "توضیحات" to 260, "تاریخ" to 100)) } }
+            item { Box(Modifier.horizontalScroll(hs)) { HeaderRow(listOf("" to 48, "⭐" to 40, "روز" to 110, "تاریخ" to 60, "مشتری" to 120, "پرسنل معرفی‌شده" to 130, "شماره" to 120, "نوع کار" to 90, "توضیحات" to 260, "تاریخ" to 100)) } }
             items(rows, key = { it.o.id }) { c ->
                 val p = callNumber(c.o)
                 Row(Modifier.horizontalScroll(hs), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.width(48.dp)) {
                         Checkbox(checked = sel[c.o.id] == true, enabled = p.isNotEmpty(), onCheckedChange = { if (it) sel[c.o.id] = true else sel.remove(c.o.id) })
                     }
-                    Cell(if (c.prio) "⭐" else "", 40); Cell(c.o.month, 110); Cell(c.o.day, 60); Cell(c.o.customer, 120)
-                    Cell(if (p.isEmpty()) "⚠️ ناقص" else p, 120); Cell(c.o.staff, 130); Cell(c.o.job, 90); Cell(c.o.notes, 260); Cell(c.o.followDate, 100)
+                    Cell(if (c.prio) "⭐" else "", 40); Cell(c.o.month, 110); Cell(c.o.day, 60); Cell(c.o.customer, 120); Cell(c.o.staff, 130)
+                    Cell(if (p.isEmpty()) "⚠️ ناقص" else p, 120); Cell(c.o.job, 90); Cell(c.o.notes, 260); Cell(c.o.followDate, 100)
                 }
             }
             item {
@@ -162,7 +153,7 @@ fun CallScreen(vm: AppViewModel) {
                         if (r.second == "REG") { regFor = o; return@OutlinedButton }
                         val nx = if (next.isBlank()) null else Jal.parse(next)?.toString()
                         if (next.isNotBlank() && nx == null) { toast(ctx, "تاریخ پیگیری درست نیست"); return@OutlinedButton }
-                        vm.addNote(o, if (note.isBlank()) "" else "${r.first}: ${note.trim()}", r.second, nx)
+                        vm.addNote(o, if (note.isBlank()) r.first else "${r.first}: ${note.trim()}", r.second, nx)
                         note = ""; next = ""; idx++
                     },
                     modifier = Modifier.fillMaxWidth()

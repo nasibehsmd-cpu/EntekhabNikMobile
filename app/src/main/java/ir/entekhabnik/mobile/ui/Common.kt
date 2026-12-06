@@ -108,7 +108,7 @@ fun RegisterDialog(o: Order, date: String, onDismiss: () -> Unit, time: String =
 }
 
 @Composable
-fun FilterBar(f: Flt, months: List<String>, jobs: List<String>, full: Boolean = true) {
+fun FilterBar(f: Flt, months: List<String>, jobs: List<String>, full: Boolean = true, staffs: List<String> = emptyList()) {
     val winLabels = listOf("رسیده یا گذشته", "تا ۷ روز", "تا ۳۰ روز", "تا ۹۰ روز")
     val winVals = listOf(0, 7, 30, 90)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -120,6 +120,7 @@ fun FilterBar(f: Flt, months: List<String>, jobs: List<String>, full: Boolean = 
             Dropdown("همهٔ انواع نظافت", f.job, listOf("") + jobs, { f.job = it }, Modifier.weight(1f))
             Dropdown("بازه", winLabels[winVals.indexOf(f.win).coerceAtLeast(0)], winLabels, { f.win = winVals[winLabels.indexOf(it)] }, Modifier.weight(1f))
         }
+        if (staffs.isNotEmpty()) Dropdown("همهٔ پرسنل معرفی‌شده", f.staff, listOf("") + staffs, { f.staff = it })
         if (full) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
             CField(value = f.until, onValueChange = { f.until = it }, label = { Text("تا تاریخ (شمسی)") }, singleLine = true, modifier = Modifier.weight(1f))
             CField(value = f.cnt, onValueChange = { f.cnt = it }, label = { Text("تعداد") }, singleLine = true, modifier = Modifier.width(92.dp))
