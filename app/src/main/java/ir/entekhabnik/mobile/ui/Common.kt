@@ -8,6 +8,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -16,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -109,8 +112,8 @@ fun RegisterDialog(o: Order, date: String, onDismiss: () -> Unit, time: String =
 
 @Composable
 fun FilterBar(f: Flt, months: List<String>, jobs: List<String>, full: Boolean = true, staffs: List<String> = emptyList()) {
-    val winLabels = listOf("رسیده یا گذشته", "تا ۷ روز", "تا ۳۰ روز", "تا ۹۰ روز")
-    val winVals = listOf(0, 7, 30, 90)
+    val winLabels = listOf("رسیده یا گذشته", "تا ۷ روز", "تا ۳۰ روز", "تا ۹۰ روز", "همه (بدون محدودیت موعد)")
+    val winVals = listOf(0, 7, 30, 90, 36500)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
             Dropdown("همهٔ ماه‌ها (بر اساس موعد)", f.month, listOf("") + months, { f.month = it }, Modifier.weight(1f))
@@ -130,11 +133,16 @@ fun FilterBar(f: Flt, months: List<String>, jobs: List<String>, full: Boolean = 
 
 /** کادر ورودی کوچک و جمع‌وجور (برچسب بالای کادر) */
 @Composable
-fun CField(value: String, onValueChange: (String) -> Unit, modifier: Modifier = Modifier, label: (@Composable () -> Unit)? = null, singleLine: Boolean = false) {
+fun CField(
+    value: String, onValueChange: (String) -> Unit, modifier: Modifier = Modifier, label: (@Composable () -> Unit)? = null,
+    singleLine: Boolean = false, imeAction: ImeAction = ImeAction.Default, onDone: (() -> Unit)? = null
+) {
     Column(modifier) {
         if (label != null) ProvideTextStyle(MaterialTheme.typography.labelSmall) { Box(Modifier.padding(bottom = 2.dp)) { label() } }
         BasicTextField(
             value = value, onValueChange = onValueChange, singleLine = singleLine,
+            keyboardOptions = KeyboardOptions(imeAction = imeAction),
+            keyboardActions = KeyboardActions(onDone = { onDone?.invoke() }),
             textStyle = TextStyle(fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface),
             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
             modifier = Modifier.fillMaxWidth().heightIn(min = 34.dp)

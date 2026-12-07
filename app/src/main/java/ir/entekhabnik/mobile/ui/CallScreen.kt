@@ -21,6 +21,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -140,13 +141,23 @@ fun CallScreen(vm: AppViewModel) {
         }
         o == null -> LaunchedEffect(idx) { idx++ }
         else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // جواب مشتری را بنویس و Enter/Done بزن یا «ثبت جواب و تماس بعدی»؛ در توضیحات ثبت می‌شود و صف به مشتری بعدی می‌رود
+            val saveNext: () -> Unit = {
+                if (note.isBlank()) toast(ctx, "اول جواب مشتری را بنویس")
+                else {
+                    val nx = if (next.isBlank()) null else Jal.parse(next)?.toString()
+                    if (next.isNotBlank() && nx == null) toast(ctx, "تاریخ پیگیری درست نیست")
+                    else { vm.addNote(o, note.trim(), null, nx); note = ""; next = ""; idx++ }
+                }
+            }
             Text("مشتری ${idx + 1} از ${queue.size}")
             Text(o.customer, style = MaterialTheme.typography.headlineSmall)
             KV("شماره", callNumber(o)); KV("پرسنل معرفی‌شده", o.staff); KV("آدرس", o.address); KV("نوع کار", o.job); KV("تاریخ نظافت", "${o.day} ${o.month}"); KV("توضیحات", o.notes); KV("تاریخ", o.followDate)
             if (sims.size > 1) Dropdown("سیم‌کارت", sims[simIdx.coerceIn(0, sims.size - 1)].second, sims.map { it.second }, { simIdx = sims.indexOfFirst { s -> s.second == it }.coerceAtLeast(0) })
             Button(onClick = { placeCall(ctx, callNumber(o), sims.getOrNull(simIdx)?.first) }, modifier = Modifier.fillMaxWidth()) { Text("📞 تماس با ${callNumber(o)}") }
-            CField(value = note, onValueChange = { note = it }, label = { Text("مشتری چه گفت؟") }, modifier = Modifier.fillMaxWidth())
+            CField(value = note, onValueChange = { note = it }, label = { Text("مشتری چه گفت؟ (بنویس و Enter بزن تا تماس بعدی)") }, singleLine = true, imeAction = ImeAction.Done, onDone = saveNext, modifier = Modifier.fillMaxWidth())
             CField(value = next, onValueChange = { next = it }, label = { Text("پیگیری بعدی (شمسی) — اختیاری") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            Button(onClick = saveNext, modifier = Modifier.fillMaxWidth()) { Text("✅ ثبت جواب و تماس بعدی") }
             RES.forEach { r ->
                 OutlinedButton(
                     onClick = {

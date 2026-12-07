@@ -106,6 +106,23 @@ fun SendTab(vm: AppViewModel) {
                 }
             }
         }
+        item {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = set.useCustom, onCheckedChange = { set.useCustom = it })
+                        Text("✍️ پیام دلخواه خودم را بفرست (به‌جای پیام‌های خودکار)")
+                    }
+                    if (set.useCustom) {
+                        CField(
+                            value = set.customMsg, onValueChange = { set.customMsg = it; set.save() },
+                            label = { Text("متن پیام — {نام} و {کار} جای نام مشتری و نوع کار می‌نشینند") }, modifier = Modifier.fillMaxWidth()
+                        )
+                        Text("${set.customMsg.length} نویسه — حدود ${(set.customMsg.length + 69) / 70} پیامک (هر ۷۰ نویسهٔ فارسی یک پیامک است)", fontSize = 12.sp)
+                    }
+                }
+            }
+        }
         item { FilterBar(f, months, jobs, full = false) }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -123,11 +140,11 @@ fun SendTab(vm: AppViewModel) {
                 }
                 Cell(if (c.prio) "⭐" else "", 40); Cell(c.o.month, 110); Cell(c.o.day, 60); Cell(c.o.customer, 120); Cell(c.o.address, 220)
                 Cell(if (p.isEmpty()) "⚠️ ناقص" else p, 120); Cell(c.o.job, 90); Cell(c.due.toString(), 100)
-                Cell(if (c.late) "مدت‌هاست" else "یادآوری", 80); Cell(c.o.notes, 260)
+                Cell(if (set.useCustom && set.customMsg.isNotBlank()) "دلخواه" else if (c.late) "مدت‌هاست" else "یادآوری", 80); Cell(c.o.notes, 260)
                 TextButton(
                     onClick = {
                         if (p.isEmpty()) toast(ctx, "شمارهٔ موبایل ناقص است")
-                        else ctx.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$p")).putExtra("sms_body", set.msg(c.o, c.late)))
+                        else ctx.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$p")).putExtra("sms_body", set.out(c.o, c.late)))
                     },
                     modifier = Modifier.width(48.dp)
                 ) { Text("✉️") }
@@ -135,16 +152,18 @@ fun SendTab(vm: AppViewModel) {
         }
         item {
             Button(
-                onClick = { if (sel.isEmpty()) toast(ctx, "اول مشتری‌ها را تیک بزن") else perm.launch(arrayOf(Manifest.permission.SEND_SMS, Manifest.permission.RECEIVE_SMS)) },
+                onClick = { if (sel.isEmpty()) toast(ctx, "اول مشتری‌ها را تیک بزن") else if (set.useCustom && set.customMsg.isBlank()) toast(ctx, "متن پیام دلخواه را بنویس") else perm.launch(arrayOf(Manifest.permission.SEND_SMS, Manifest.permission.RECEIVE_SMS)) },
                 modifier = Modifier.fillMaxWidth()
             ) { Text("ارسال خودکار یکی‌یکی برای انتخاب‌شده‌ها") }
         }
     }
+    val firstMsg = rows.firstOrNull { sel[it.o.id] == true }?.let { set.out(it.o, it.late) } ?: ""
     if (confirm) AlertDialog(
         onDismissRequest = { confirm = false },
         title = { Text("ارسال خودکار ${sel.size} پیامک؟") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (firstMsg.isNotEmpty()) Text("نمونهٔ پیام:\n$firstMsg", style = MaterialTheme.typography.bodySmall)
                 Text("اگر تاریخ و ساعت را خالی بگذاری همین الان شروع می‌شود (برنامه باید باز بماند). اگر پر کنی، در همان زمان ارسال می‌شود، حتی اگر برنامه بسته باشد؛ ممکن است به‌خاطر باتری چند دقیقه تأخیر داشته باشد.")
                 CField(value = sDate, onValueChange = { sDate = it }, label = { Text("تاریخ ارسال (شمسی، مثلاً 1405/09/20)") }, singleLine = true)
                 Jal.parse(sDate)?.let { Text("روز: ${Jal.weekday(it)}", fontSize = 14.sp, color = MaterialTheme.colorScheme.primary) }
@@ -160,7 +179,7 @@ fun SendTab(vm: AppViewModel) {
                 if (t == null) { toast(ctx, "ساعت ارسال را درست وارد کن (مثلاً 10:30)"); return@TextButton }
                 set.delaySec = (delayText.toIntOrNull() ?: 30).coerceAtLeast(5); set.save()
                 val items = rows.filter { sel[it.o.id] == true && smsNumber(it.o).isNotEmpty() }
-                    .map { SendItem(it.o.id, it.o.customer, smsNumber(it.o), set.msg(it.o, it.late)) }
+                    .map { SendItem(it.o.id, it.o.customer, smsNumber(it.o), set.out(it.o, it.late)) }
                 if (sDate.isBlank() && sTime.isBlank()) {
                     confirm = false
                     vm.startSend(items)

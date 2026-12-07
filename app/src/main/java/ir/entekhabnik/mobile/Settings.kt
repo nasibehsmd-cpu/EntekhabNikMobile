@@ -20,15 +20,22 @@ class Settings(ctx: Context) {
     var lateMonths by mutableIntStateOf(sp.getInt("late", 3))
     var delaySec by mutableIntStateOf(sp.getInt("delay", 30))
     var city by mutableStateOf(sp.getString("city", "") ?: "")
+    var customMsg by mutableStateOf(sp.getString("cm", "") ?: "")
+    var useCustom by mutableStateOf(false)
     var ver by mutableIntStateOf(0)
 
     fun save() {
         sp.edit().putString("a", tplA).putString("b", tplB).putInt("late", lateMonths)
-            .putInt("delay", delaySec).putString("city", city).apply()
+            .putInt("delay", delaySec).putString("city", city).putString("cm", customMsg).apply()
     }
 
     fun interval(job: String): Int = sp.getInt("i_$job", 1)
     fun setInterval(job: String, v: Int) { sp.edit().putInt("i_$job", v.coerceAtLeast(1)).apply(); ver++ }
+
+    /** پیام نهایی: اگر «پیام دلخواه» روشن باشد همان متن (با جایگزینی {نام} و {کار})، وگرنه پیام خودکار */
+    fun out(o: Order, late: Boolean): String =
+        if (useCustom && customMsg.isNotBlank()) customMsg.replace("{نام}", o.customer).replace("{کار}", o.job.ifBlank { "خدمات" })
+        else msg(o, late)
 
     fun msg(o: Order, late: Boolean): String {
         val t = (if (late) tplB else tplA).replace("{نام}", o.customer).replace("{کار}", o.job.ifBlank { "خدمات" })
