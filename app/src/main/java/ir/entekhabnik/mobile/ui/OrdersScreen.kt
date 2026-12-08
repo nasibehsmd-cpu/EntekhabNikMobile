@@ -34,6 +34,10 @@ fun OrdersScreen(vm: AppViewModel, registered: Boolean, onOpen: (Long) -> Unit) 
     val all by vm.orders.collectAsState()
     val orders = all.filter { it.registered == registered }
     val fl = vm.ordFlt[if (registered) 1 else 0]
+    val tdy = Jal.today()
+    var pending by remember { mutableStateOf<String?>(null) }
+    var monthText by remember { mutableStateOf("${MONTHS[tdy.m - 1]} ${tdy.y}") }
+    var confirmDel by remember { mutableStateOf(false) }
     var month by fl::month
     var staff by fl::staff
     var q by fl::q
@@ -56,6 +60,15 @@ fun OrdersScreen(vm: AppViewModel, registered: Boolean, onOpen: (Long) -> Unit) 
                 modifier = Modifier.fillMaxWidth()
             ) { Text("📋 چسباندن از اکسل") }
         }
+        if (registered) {
+            Button(
+                onClick = {
+                    val t = clip.getText()?.text.orEmpty()
+                    if (t.isBlank()) toast(ctx, "اول در اکسل خانه‌ها را Copy کن") else pending = t
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("📋 چسباندن از اکسل (ثبت‌شده‌ها)") }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             OutlinedButton(
                 onClick = { clip.setText(AnnotatedString((if (registered) regTsv(list, false) else ordersTsv(list, false)))); toast(ctx, "${list.size} ردیف کپی شد؛ در اکسل Paste کن") },
@@ -65,6 +78,9 @@ fun OrdersScreen(vm: AppViewModel, registered: Boolean, onOpen: (Long) -> Unit) 
                 onClick = { clip.setText(AnnotatedString((if (registered) regTsv(list, true) else ordersTsv(list, true)))); toast(ctx, "${list.size} ردیف با عنوان ستون‌ها کپی شد") },
                 modifier = Modifier.weight(1f)
             ) { Text("با عنوان ستون‌ها", fontSize = 13.sp) }
+        }
+        if (list.isNotEmpty()) OutlinedButton(onClick = { confirmDel = true }, modifier = Modifier.fillMaxWidth()) {
+            Text("🗑 حذف ردیف‌های نمایش‌داده‌شده (${list.size})", fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Dropdown("همهٔ ماه‌ها", month, listOf("") + months, { month = it }, Modifier.weight(1f))
@@ -100,4 +116,34 @@ fun OrdersScreen(vm: AppViewModel, registered: Boolean, onOpen: (Long) -> Unit) 
         }
         Text("${list.size} مورد | جمع مبلغ: ${money(list.sumOf { it.amount })} ریال" + if (registered) " | جمع حساب: ${money(list.sumOf { it.account })} ریال" else "")
     }
+
+    pending?.let { t ->
+        AlertDialog(
+            onDismissRequest = { pending = null },
+            title = { Text("ماه و سال این جدول") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("در جدول ثبت‌شده‌ها ماه نیست؛ بنویس این ردیف‌ها مال کدام ماه‌اند.", fontSize = 13.sp)
+                    CField(value = monthText, onValueChange = { monthText = it }, label = { Text("مثلاً آذر 1405") }, singleLine = true)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (Jal.base(monthText, "1") == null) toast(ctx, "ماه و سال را مثل «آذر 1405» بنویس")
+                    else {
+                        vm.importRegistered(t, monthText.trim()) { a, d, s -> toast(ctx, "$a ردیف اضافه شد، $d تکراری، $s رد شد") }
+                        pending = null
+                    }
+                }) { Text("افزودن") }
+            },
+            dismissButton = { TextButton(onClick = { pending = null }) { Text("انصراف") } }
+        )
+    }
+    if (confirmDel) AlertDialog(
+        onDismissRequest = { confirmDel = false },
+        title = { Text("${list.size} ردیف حذف شود؟") },
+        text = { Text("فقط ردیف‌هایی که الان در جدول می‌بینی (با فیلتر فعلی) حذف می‌شوند. قابل بازگشت نیست؛ قبلش پشتیبان بگیر.") },
+        confirmButton = { TextButton(onClick = { vm.deleteMany(list.map { it.id }); confirmDel = false }) { Text("بله، حذف شود") } },
+        dismissButton = { TextButton(onClick = { confirmDel = false }) { Text("انصراف") } }
+    )
 }

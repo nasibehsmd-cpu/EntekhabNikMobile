@@ -14,8 +14,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -34,7 +36,7 @@ import java.util.concurrent.TimeUnit
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
-class SendItem(val id: Long, val name: String, val number: String, val text: String)
+class SendItem(val id: Long, val name: String, val number: String, val text: String, val mark: String = "")
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val ctx = app.applicationContext
@@ -42,6 +44,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val orders = dao.orders().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val replies = dao.replies().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val set = Settings(ctx)
+
+    // پیام‌های «ثبت‌شده‌ها»
+    val regSel = mutableStateMapOf<Long, Boolean>()
+    var regMonth by mutableStateOf("")
+
+    init { if (set.dayOn) enqueueDay() }
+
+    private fun enqueueDay() {
+        WorkManager.getInstance(ctx).enqueueUniquePeriodicWork(
+            "enik-daybefore", ExistingPeriodicWorkPolicy.UPDATE,
+            PeriodicWorkRequestBuilder<DayBeforeWorker>(1, TimeUnit.HOURS).build()
+        )
+    }
+
+    /** ارسال خودکار یک روز قبل از نظافت برای ثبت‌شده‌ها */
+    fun setDayBefore(on: Boolean) {
+        set.dayOn = on; set.save()
+        if (on) enqueueDay() else WorkManager.getInstance(ctx).cancelUniqueWork("enik-daybefore")
+    }
 
     // وضعیت صفحه‌ها: با رفتن از صفحه‌ای به صفحهٔ دیگر پاک نمی‌شود
     val ordFlt = arrayOf(OFlt(), OFlt())
@@ -109,6 +130,33 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** چسباندن اکسل «ثبت‌شده‌ها» (۱۴ ستون: کد پیگیری، روز، تاریخ، مشتری، آدرس، مبلغ، ثابت، موبایل، پرسنل، نوع کار، تایم، توضیحات، حساب، دریافت شد) */
+    fun importRegistered(text: String, month: String, done: (Int, Int, Int) -> Unit) {
+        viewModelScope.launch {
+            val keys = dao.ordersNow().filter { it.registered }.map { key(it) }.toMutableSet()
+            val out = mutableListOf<Order>()
+            var dup = 0
+            var skip = 0
+            for (r in parseTsv(text)) {
+                val x = r.map { it.trim() }
+                fun c(i: Int) = x.getOrElse(i) { "" }
+                if (c(0) == "کد پیگیری" || c(3) == "مشتری") { skip++; continue }
+                if (c(3).isEmpty() && c(4).isEmpty() && c(7).isEmpty()) { skip++; continue }
+                val o = Order(
+                    month = month, day = fixDigits(c(2)), customer = c(3), address = c(4), amount = num(c(5)),
+                    landline = fixDigits(c(6)), mobile = normPhone(c(7)), staff = c(8), job = c(9), time = c(10),
+                    notes = c(11), account = num(c(12)), received = c(13), code = c(0), registered = true
+                )
+                if (!keys.add(key(o))) { dup++; continue }
+                out.add(o)
+            }
+            dao.insertOrders(out)
+            done(out.size, dup, skip)
+        }
+    }
+
+    fun deleteMany(ids: List<Long>) = viewModelScope.launch { ids.forEach { dao.deleteOrder(it) } }
+
     /** اگر متنی داده شود جایگزین توضیحات قبلی می‌شود؛ ستون «تاریخ» آخر هم تاریخ شمسی امروز می‌شود */
     fun addNote(o: Order, text: String, status: String? = null, next: String? = null) = viewModelScope.launch {
         val f = dao.get(o.id) ?: return@launch
@@ -169,6 +217,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     dao.get(s.id)?.let { f ->
                         dao.updateOrder(f.copy(followDate = Jal.today().toString()))
                     }
+                    if (s.mark.isNotEmpty()) set.markSent(s.mark)
                     sendLog.add("✓ ${s.name}")
                 } catch (e: CancellationException) {
                     throw e

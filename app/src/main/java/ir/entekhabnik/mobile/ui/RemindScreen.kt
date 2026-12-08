@@ -29,9 +29,14 @@ fun RemindScreen(vm: AppViewModel) {
     Column(Modifier.fillMaxSize()) {
         TabRow(selectedTabIndex = tab) {
             Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("پیام‌ها") })
-            Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("پاسخ‌ها ($pending)") })
+            Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("ثبت‌شده‌ها") })
+            Tab(selected = tab == 2, onClick = { tab = 2 }, text = { Text("پاسخ‌ها ($pending)") })
         }
-        if (tab == 0) SendTab(vm) else RepliesTab(vm)
+        when (tab) {
+            0 -> SendTab(vm)
+            1 -> RegSendTab(vm)
+            else -> RepliesTab(vm)
+        }
     }
 }
 
@@ -230,5 +235,127 @@ fun RepliesTab(vm: AppViewModel) {
             vm.handleReply(p.first)
             reg = null
         }
+    }
+}
+
+/** پیام فقط برای سفارش‌های «ثبت‌شده»؛ ارسال خودکار یک روز قبل از نظافت + ارسال دستی */
+@Composable
+fun RegSendTab(vm: AppViewModel) {
+    val ctx = LocalContext.current
+    val orders by vm.orders.collectAsState()
+    val set = vm.set
+    val hs = rememberScrollState()
+    val sel = vm.regSel
+    var confirm by remember { mutableStateOf(false) }
+    var timeText by remember { mutableStateOf(set.dayTime) }
+    val today = Jal.today()
+    val tomorrow = Jal.addDays(today, 1)
+    LaunchedEffect(Unit) { while (true) { set.sentVer++; delay(10000) } }
+    val sentSet = remember(set.sentVer) { set.daySentSet() }
+    val regOrders = orders.filter { it.registered }
+    val months = monthsOf(regOrders)
+    val rows = regOrders
+        .mapNotNull { o -> Jal.base(o.month, o.day)?.let { d -> Pair(o, d) } }
+        .filter { p -> if (vm.regMonth.isEmpty()) p.second.key >= today.key else p.first.month == vm.regMonth }
+        .sortedWith(compareBy<Pair<Order, JDate>>({ it.second.key }, { timeKey(it.first.time) }))
+    val permAuto = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) vm.setDayBefore(true) else toast(ctx, "اجازهٔ ارسال پیامک داده نشد")
+    }
+    val permNow = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) confirm = true else toast(ctx, "اجازهٔ ارسال پیامک داده نشد")
+    }
+    val chosen = rows.filter { sel[it.first.id] == true && smsNumber(it.first).isNotEmpty() }
+
+    LazyColumn(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (vm.sendLog.isNotEmpty() || vm.sendRunning) item {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(if (vm.sendRunning) "در حال ارسال ${vm.sendIdx + 1} از ${vm.sendTotal} — برنامه را باز نگه دار" else "ارسال: ${vm.sendIdx} از ${vm.sendTotal}")
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (vm.sendRunning) OutlinedButton(onClick = { vm.stopSend() }) { Text("توقف") }
+                        else if (vm.sendIdx < vm.sendTotal) OutlinedButton(onClick = { vm.resumeSend() }) { Text("ادامه") }
+                    }
+                    vm.sendLog.takeLast(6).forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+                }
+            }
+        }
+        item {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = set.dayOn,
+                            onCheckedChange = { on -> if (on) permAuto.launch(Manifest.permission.SEND_SMS) else vm.setDayBefore(false) }
+                        )
+                        Text("ارسال خودکار یک روز قبل از نظافت (فقط برای ثبت‌شده‌ها)")
+                    }
+                    Text("هر روز بعد از ساعت زیر، برای سفارش‌های ثبت‌شدهٔ فردا پیام فرستاده می‌شود؛ هر سفارش یک بار. حتی اگر برنامه بسته باشد کار می‌کند ولی ممکن است چند دقیقه تأخیر داشته باشد.", fontSize = 12.sp)
+                    CField(
+                        value = timeText,
+                        onValueChange = {
+                            timeText = it
+                            val n = normTime(it)
+                            if (!n.isNullOrEmpty()) { set.dayTime = n; set.save() }
+                        },
+                        label = { Text("ساعت ارسال هر روز (مثلاً 10:00)") }, singleLine = true, modifier = Modifier.fillMaxWidth()
+                    )
+                    CField(
+                        value = set.dayTpl, onValueChange = { set.dayTpl = it; set.save() },
+                        label = { Text("متن پیام (قابل ویرایش) — {نوع کار} و {تایم} و {نام} جایگزین می‌شوند") }, modifier = Modifier.fillMaxWidth()
+                    )
+                    TextButton(onClick = { set.dayTpl = DEF_DAY; set.save() }) { Text("بازگردانی متن اصلی") }
+                    rows.firstOrNull()?.let { Text("نمونه:\n${dayMsg(set.dayTpl, it.first)}", style = MaterialTheme.typography.bodySmall) }
+                }
+            }
+        }
+        item { Dropdown("ثبت‌شده‌های امروز به بعد", vm.regMonth, listOf("") + months, { vm.regMonth = it; sel.clear() }) }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedButton(onClick = { sel.clear(); rows.forEach { if (smsNumber(it.first).isNotEmpty()) sel[it.first.id] = true } }, modifier = Modifier.weight(1f)) { Text("انتخاب همه") }
+                OutlinedButton(onClick = { sel.clear() }, modifier = Modifier.weight(1f)) { Text("هیچ‌کدام") }
+            }
+        }
+        item { Text("انتخاب‌شده: ${chosen.size} از ${rows.size} (✓ یعنی پیام این روز قبلاً رفته؛ ⚠️ شمارهٔ موبایل ناقص)", fontSize = 12.sp) }
+        item { Box(Modifier.horizontalScroll(hs)) { HeaderRow(listOf("" to 48, "روز" to 80, "تاریخ" to 120, "مشتری" to 120, "آدرس" to 220, "موبایل" to 120, "نوع کار" to 90, "تایم" to 80, "ارسال" to 60)) } }
+        items(rows, key = { it.first.id }) { p ->
+            val o = p.first
+            val d = p.second
+            val n = smsNumber(o)
+            Row(Modifier.horizontalScroll(hs), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.width(48.dp)) {
+                    Checkbox(checked = sel[o.id] == true, enabled = n.isNotEmpty(), onCheckedChange = { if (it) sel[o.id] = true else sel.remove(o.id) })
+                }
+                Cell(Jal.weekday(d), 80); Cell("${o.day} ${o.month}", 120); Cell(o.customer, 120); Cell(o.address, 220)
+                Cell(if (n.isEmpty()) "⚠️ ناقص" else n, 120); Cell(o.job, 90); Cell(o.time, 80)
+                Cell(if ("${o.id}|${d.key}" in sentSet) "✓" else "", 60)
+            }
+        }
+        item {
+            Button(
+                onClick = { if (chosen.isEmpty()) toast(ctx, "اول سفارش‌ها را تیک بزن") else permNow.launch(Manifest.permission.SEND_SMS) },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("ارسال پیام الان برای انتخاب‌شده‌ها") }
+        }
+    }
+    if (confirm) {
+        val notTomorrow = chosen.count { it.second.key != tomorrow.key }
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text("ارسال ${chosen.size} پیام؟") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    chosen.firstOrNull()?.let { Text("نمونهٔ پیام:\n${dayMsg(set.dayTpl, it.first)}", style = MaterialTheme.typography.bodySmall) }
+                    if (notTomorrow > 0) Text("⚠️ $notTomorrow مورد نظافتشان فردا نیست، ولی متن پیام می‌گوید «فردا». اگر لازم است متن را ویرایش کن.", color = MaterialTheme.colorScheme.error)
+                    Text("پیام‌ها یکی‌یکی فرستاده می‌شوند و برنامه باید باز بماند.")
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.startSend(chosen.map { SendItem(it.first.id, it.first.customer, smsNumber(it.first), dayMsg(set.dayTpl, it.first), "${it.first.id}|${it.second.key}") })
+                    confirm = false
+                }) { Text("تأیید و ارسال") }
+            },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text("انصراف") } }
+        )
     }
 }

@@ -271,3 +271,10 @@ fun timeKey(t: String): Int {
     if ((t.contains("عصر") || t.contains("شب")) && h < 12) h += 12
     return h * 60 + mi
 }
+
+/** پیام یک روز قبل: {نوع کار}، {تایم} و {نام} جایگزین می‌شوند؛ اگر تایم خالی باشد «ساعت {تایم}» حذف می‌شود */
+fun dayMsg(tpl: String, o: Order): String {
+    val t = if (o.time.isBlank()) tpl.replace(" ساعت {تایم}", "").replace("{تایم}", "") else tpl.replace("{تایم}", o.time)
+    val job = o.job.ifBlank { "خدمات" }
+    return t.replace("{نوع کار}", job).replace("{کار}", job).replace("{نام}", o.customer)
+}

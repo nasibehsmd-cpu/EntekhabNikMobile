@@ -9,6 +9,9 @@ import androidx.compose.runtime.setValue
 const val DEF_A = "سلام آقای/خانم {نام} عزیز، وقت بخیر. موعد نظافت {کار} شما رسیده است. فردا یا چه روزی برایتان مناسب است؟\nشرکت خدماتی انتخاب نیک"
 const val DEF_B = "سلام آقای/خانم {نام} عزیز، مدتی است از خدمات ما استفاده نکرده‌اید. اگر از شرکت یا نظافتچی ما رضایت نداشتید، بفرمایید تا جبران کنیم و نیروی بهتری برایتان بفرستیم؛ یا اگر به خدمات دیگری نیاز دارید، در خدمتتان هستیم.\nشرکت خدماتی انتخاب نیک"
 
+/** پیام یک روز قبل از نظافت برای سفارش‌های ثبت‌شده (قابل ویرایش) */
+const val DEF_DAY = "مشتری گرامی، فردا نظافت {نوع کار} ساعت {تایم} انجام می‌شود. لطفاً تلفن همراهتان در دسترس باشد.\n۱. کنسلی در همان روز، شامل هزینه رفت‌وآمد نظافتچی است.\n۲. از پرداخت هرگونه وجه اضافی یا درخواست خارج از توافق به نظافتچی خودداری فرمایید. شرکت مسئولیتی ندارد.\nشرکت انتخاب نیک_صمدی"
+
 /** متن‌های قدیمی ذخیره‌شده هم با «سلام آقای/خانم» شروع شوند */
 private fun greet(t: String) =
     if (t.trimStart().startsWith("سلام")) t else t.replace("{نام} عزیز", "سلام آقای/خانم {نام} عزیز")
@@ -22,11 +25,22 @@ class Settings(ctx: Context) {
     var city by mutableStateOf(sp.getString("city", "") ?: "")
     var customMsg by mutableStateOf(sp.getString("cm", "") ?: "")
     var useCustom by mutableStateOf(false)
+    var dayTpl by mutableStateOf(sp.getString("dayTpl", DEF_DAY) ?: DEF_DAY)
+    var dayOn by mutableStateOf(sp.getBoolean("dayOn", false))
+    var dayTime by mutableStateOf(sp.getString("dayTime", "10:00") ?: "10:00")
+    var sentVer by mutableIntStateOf(0)
+
+    fun daySentSet(): Set<String> = sp.getStringSet("daySent", emptySet()) ?: emptySet()
+    fun markSent(k: String) {
+        val s = HashSet(daySentSet()); s.add(k)
+        sp.edit().putStringSet("daySent", s).apply(); sentVer++
+    }
     var ver by mutableIntStateOf(0)
 
     fun save() {
         sp.edit().putString("a", tplA).putString("b", tplB).putInt("late", lateMonths)
-            .putInt("delay", delaySec).putString("city", city).putString("cm", customMsg).apply()
+            .putInt("delay", delaySec).putString("city", city).putString("cm", customMsg)
+            .putString("dayTpl", dayTpl).putBoolean("dayOn", dayOn).putString("dayTime", dayTime).apply()
     }
 
     fun interval(job: String): Int = sp.getInt("i_$job", 1)
