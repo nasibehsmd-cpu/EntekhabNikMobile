@@ -102,14 +102,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         dao.updateOrder(f.copy(nextDate = next))
     }
 
-    private fun key(o: Order) = "${o.month}|${o.day}|${o.customer}|${o.amount}|${o.mobile}"
-
     // ---------- سفارش‌ها ----------
-    fun importPaste(text: String, done: (Int, Int, Int) -> Unit) {
+    fun importPaste(text: String, done: (Int, Int) -> Unit) {
         viewModelScope.launch {
-            val keys = dao.ordersNow().map { key(it) }.toMutableSet()
             val out = mutableListOf<Order>()
-            var dup = 0
             var skip = 0
             for (r in parseTsv(text)) {
                 val x = r.map { it.trim() }
@@ -118,24 +114,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (c(2).isEmpty() && c(3).isEmpty() && c(6).isEmpty()) { skip++; continue }
                 val o = Order(
                     month = c(0), day = fixDigits(c(1)), customer = c(2), address = c(3),
-                    amount = num(c(4)), landline = fixDigits(c(5)), mobile = normPhone(c(6)),
+                    amount = num(c(4)), landline = normPhone(c(5)), mobile = normPhone(c(6)),
                     staff = c(7), job = c(8), notes = c(9), followDate = fixDigits(c(10)),
                     status = c(11).ifEmpty { "باقی بماند" }
                 )
-                if (!keys.add(key(o))) { dup++; continue }
                 out.add(o)
             }
             dao.insertOrders(out)
-            done(out.size, dup, skip)
+            done(out.size, skip)
         }
     }
 
     /** چسباندن اکسل «ثبت‌شده‌ها» (۱۴ ستون: کد پیگیری، روز، تاریخ، مشتری، آدرس، مبلغ، ثابت، موبایل، پرسنل، نوع کار، تایم، توضیحات، حساب، دریافت شد) */
-    fun importRegistered(text: String, month: String, done: (Int, Int, Int) -> Unit) {
+    fun importRegistered(text: String, month: String, done: (Int, Int) -> Unit) {
         viewModelScope.launch {
-            val keys = dao.ordersNow().filter { it.registered }.map { key(it) }.toMutableSet()
             val out = mutableListOf<Order>()
-            var dup = 0
             var skip = 0
             for (r in parseTsv(text)) {
                 val x = r.map { it.trim() }
@@ -144,14 +137,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (c(3).isEmpty() && c(4).isEmpty() && c(7).isEmpty()) { skip++; continue }
                 val o = Order(
                     month = month, day = fixDigits(c(2)), customer = c(3), address = c(4), amount = num(c(5)),
-                    landline = fixDigits(c(6)), mobile = normPhone(c(7)), staff = c(8), job = c(9), time = c(10),
+                    landline = normPhone(c(6)), mobile = normPhone(c(7)), staff = c(8), job = c(9), time = c(10),
                     notes = c(11), account = num(c(12)), received = c(13), code = c(0), registered = true
                 )
-                if (!keys.add(key(o))) { dup++; continue }
                 out.add(o)
             }
             dao.insertOrders(out)
-            done(out.size, dup, skip)
+            done(out.size, skip)
         }
     }
 

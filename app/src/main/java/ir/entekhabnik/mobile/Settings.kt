@@ -25,6 +25,10 @@ class Settings(ctx: Context) {
     var city by mutableStateOf(sp.getString("city", "") ?: "")
     var customMsg by mutableStateOf(sp.getString("cm", "") ?: "")
     var useCustom by mutableStateOf(false)
+    var area by mutableStateOf(sp.getString("area", "") ?: "")
+
+    init { DEFAULT_AREA = area }
+
     var dayTpl by mutableStateOf(sp.getString("dayTpl", DEF_DAY) ?: DEF_DAY)
     var dayOn by mutableStateOf(sp.getBoolean("dayOn", false))
     var dayTime by mutableStateOf(sp.getString("dayTime", "10:00") ?: "10:00")
@@ -39,7 +43,7 @@ class Settings(ctx: Context) {
 
     fun save() {
         sp.edit().putString("a", tplA).putString("b", tplB).putInt("late", lateMonths)
-            .putInt("delay", delaySec).putString("city", city).putString("cm", customMsg)
+            .putInt("delay", delaySec).putString("city", city).putString("cm", customMsg).putString("area", area)
             .putString("dayTpl", dayTpl).putBoolean("dayOn", dayOn).putString("dayTime", dayTime).apply()
     }
 

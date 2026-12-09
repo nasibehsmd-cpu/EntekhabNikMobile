@@ -25,6 +25,7 @@ fun normPhone(s: String): String {
     if (d.startsWith("0098")) d = "0" + d.drop(4)
     else if (d.startsWith("98") && d.length >= 12) d = "0" + d.drop(2)
     if (d.length == 10 && d.startsWith("9")) d = "0$d"
+    else if (d.length == 10 && d[0] in '1'..'8') d = "0$d"   // ثابت بدون صفر اول، مثل 4133125864
     return d
 }
 
@@ -34,12 +35,22 @@ private val LANDLINE = Regex("^0[1-8]\\d{9}$")
 /** شمارهٔ موبایل معتبر برای پیامک، یا خالی */
 fun smsNumber(o: Order): String = normPhone(o.mobile).takeIf { MOBILE.matches(it) } ?: ""
 
-/** بهترین شمارهٔ معتبر برای تماس (موبایل، بعد ثابت با کد شهر)، یا خالی اگر ناقص است */
+/** کد شهر پیش‌فرض برای شماره‌های ثابت ۷ یا ۸ رقمی (مثلاً 041)؛ از ⚙️ تنظیم می‌شود */
+var DEFAULT_AREA = ""
+
+private fun withArea(p: String): String {
+    if (p.length !in 7..8 || DEFAULT_AREA.isBlank()) return p
+    val a = fixDigits(DEFAULT_AREA).filter { it.isDigit() }
+    return (if (a.startsWith("0")) a else "0$a") + p
+}
+
+/** بهترین شمارهٔ معتبر برای تماس: موبایل یا ثابت (با کد شهر)؛ خالی یعنی ناقص. ثابتِ بدون صفر اول و ثابتِ نوشته‌شده در ستون موبایل هم قبول می‌شود. */
 fun callNumber(o: Order): String {
-    val m = normPhone(o.mobile)
-    if (MOBILE.matches(m)) return m
-    val l = normPhone(o.landline)
-    return if (LANDLINE.matches(l)) l else ""
+    for (raw in listOf(o.mobile, o.landline)) {
+        val p = withArea(normPhone(raw))
+        if (MOBILE.matches(p) || LANDLINE.matches(p)) return p
+    }
+    return ""
 }
 
 fun parseTsv(t: String): List<List<String>> {

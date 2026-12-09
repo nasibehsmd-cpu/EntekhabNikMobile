@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import ir.entekhabnik.mobile.AppViewModel
+import ir.entekhabnik.mobile.DEFAULT_AREA
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -84,6 +85,7 @@ fun App(vm: AppViewModel = viewModel()) {
 
     if (settings) {
         var city by remember { mutableStateOf(vm.set.city) }
+        var area by remember { mutableStateOf(vm.set.area) }
         var wipe by remember { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { settings = false },
@@ -91,6 +93,7 @@ fun App(vm: AppViewModel = viewModel()) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     CField(value = city, onValueChange = { city = it; vm.set.city = it; vm.set.save() }, label = { Text("شهر (برای آب‌وهوا)") }, singleLine = true)
+                    CField(value = area, onValueChange = { area = it; vm.set.area = it; DEFAULT_AREA = it; vm.set.save() }, label = { Text("کد شهر برای شماره‌های ثابت ۸ رقمی (مثلاً 041)") }, singleLine = true)
                     OutlinedButton(onClick = { xlsx.launch("entekhab-orders.xlsx") }, modifier = Modifier.fillMaxWidth()) { Text("📥 دانلود Excel (.xlsx)") }
                     OutlinedButton(onClick = { csv.launch("entekhab-orders.csv") }, modifier = Modifier.fillMaxWidth()) { Text("خروجی CSV") }
                     OutlinedButton(onClick = { bak.launch("entekhab-backup.json") }, modifier = Modifier.fillMaxWidth()) { Text("پشتیبان‌گیری") }

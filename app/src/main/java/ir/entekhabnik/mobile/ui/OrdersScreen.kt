@@ -55,7 +55,7 @@ fun OrdersScreen(vm: AppViewModel, registered: Boolean, onOpen: (Long) -> Unit) 
                 onClick = {
                     val t = clip.getText()?.text.orEmpty()
                     if (t.isBlank()) toast(ctx, "اول در اکسل خانه‌ها را Copy کن")
-                    else vm.importPaste(t) { a, d, s -> toast(ctx, "$a سفارش اضافه شد، $d تکراری، $s ردیف رد شد") }
+                    else vm.importPaste(t) { a, s -> toast(ctx, "$a سفارش اضافه شد (همهٔ ردیف‌ها، حتی مشابه‌ها)؛ $s ردیف عنوان یا خالی رد شد") }
                 },
                 modifier = Modifier.fillMaxWidth()
             ) { Text("📋 چسباندن از اکسل") }
@@ -131,7 +131,7 @@ fun OrdersScreen(vm: AppViewModel, registered: Boolean, onOpen: (Long) -> Unit) 
                 TextButton(onClick = {
                     if (Jal.base(monthText, "1") == null) toast(ctx, "ماه و سال را مثل «آذر 1405» بنویس")
                     else {
-                        vm.importRegistered(t, monthText.trim()) { a, d, s -> toast(ctx, "$a ردیف اضافه شد، $d تکراری، $s رد شد") }
+                        vm.importRegistered(t, monthText.trim()) { a, s -> toast(ctx, "$a ردیف اضافه شد (همه، حتی مشابه‌ها)؛ $s ردیف عنوان یا خالی رد شد") }
                         pending = null
                     }
                 }) { Text("افزودن") }
