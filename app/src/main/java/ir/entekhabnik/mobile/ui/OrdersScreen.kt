@@ -41,10 +41,11 @@ fun OrdersScreen(vm: AppViewModel, registered: Boolean, onOpen: (Long) -> Unit) 
     var month by fl::month
     var staff by fl::staff
     var q by fl::q
-    val months = monthsOf(orders)
+    val months = orders.map { monthLabel(it) }.distinct()
+        .sortedBy { lbl -> orders.firstOrNull { monthLabel(it) == lbl }?.let { Jal.base(it.month, "1")?.key } ?: 0 }
     val staffs = orders.map { it.staff }.filter { it.isNotBlank() }.distinct()
     val list = orders.filter { o ->
-        (month.isEmpty() || o.month == month) && (staff.isEmpty() || o.staff == staff) &&
+        (month.isEmpty() || monthLabel(o) == month) && (staff.isEmpty() || o.staff == staff) &&
             (q.isBlank() || listOf(o.customer, o.address, o.mobile, o.landline, o.job, o.notes).any { it.contains(q.trim()) })
     }
     val cols = if (registered) REG_COLS else ORDER_COLS
@@ -103,7 +104,7 @@ fun OrdersScreen(vm: AppViewModel, registered: Boolean, onOpen: (Long) -> Unit) 
                                     Cell(o.mobile, 110); Cell(o.staff, 130); Cell(o.job, 90); Cell(o.time, 80)
                                     Cell(o.notes, 240); Cell(money(o.account), 100); Cell(o.received, 90)
                                 } else {
-                                    Cell(o.month, 110); Cell(o.day, 60); Cell(o.customer, 120); Cell(o.address, 220)
+                                    Cell(monthLabel(o), 110); Cell(o.day, 60); Cell(o.customer, 120); Cell(o.address, 220)
                                     Cell(money(o.amount), 110); Cell(o.landline, 100); Cell(o.mobile, 110)
                                     Cell(o.staff, 130); Cell(o.job, 90); Cell(o.notes, 260); Cell(o.followDate, 100)
                                 }

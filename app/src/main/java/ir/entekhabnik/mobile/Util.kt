@@ -226,7 +226,7 @@ fun ordersTsv(list: List<Order>, header: Boolean): String {
     if (header) sb.append("روز\tتاریخ\tمشتری\tآدرس\tمبلغ (ریال)\tثابت\tموبایل\tپرسنل معرفی‌شده\tنوع کار\tتوضیحات\tتاریخ\n")
     for (o in list) {
         sb.append(
-            listOf(o.month, o.day, o.customer, o.address, o.amount.toString(), o.landline, o.mobile, o.staff, o.job, o.notes, o.followDate)
+            listOf(monthLabel(o), o.day, o.customer, o.address, o.amount.toString(), o.landline, o.mobile, o.staff, o.job, o.notes, o.followDate)
                 .joinToString("\t") { tsvField(it) }
         ).append('\n')
     }
@@ -289,3 +289,10 @@ fun dayMsg(tpl: String, o: Order): String {
     val job = o.job.ifBlank { "خدمات" }
     return t.replace("{نوع کار}", job).replace("{کار}", job).replace("{نام}", o.customer)
 }
+
+/** فقط نام ماه از «آذر 1405» (بدون سال) */
+fun monthName(m: String): String =
+    MONTHS.filter { m.contains(it) }.maxByOrNull { it.length } ?: m.trim()
+
+/** متن ستون «روز» در سفارش‌ها: «آذر 1405» یا برای لغو‌شده‌ها «آذر کنسل» */
+fun monthLabel(o: Order): String = if (o.cancelled) monthName(o.month) + " کنسل" else o.month

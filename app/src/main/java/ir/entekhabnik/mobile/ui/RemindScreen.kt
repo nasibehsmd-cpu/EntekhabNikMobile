@@ -143,7 +143,7 @@ fun SendTab(vm: AppViewModel) {
                 Box(Modifier.width(48.dp)) {
                     Checkbox(checked = sel[c.o.id] == true, enabled = p.isNotEmpty(), onCheckedChange = { if (it) sel[c.o.id] = true else sel.remove(c.o.id) })
                 }
-                Cell(if (c.prio) "⭐" else "", 40); Cell(c.o.month, 110); Cell(c.o.day, 60); Cell(c.o.customer, 120); Cell(c.o.address, 220)
+                Cell(if (c.prio) "⭐" else "", 40); Cell(monthLabel(c.o), 110); Cell(c.o.day, 60); Cell(c.o.customer, 120); Cell(c.o.address, 220)
                 Cell(if (p.isEmpty()) "⚠️ ناقص" else p, 120); Cell(c.o.job, 90); Cell(c.due.toString(), 100)
                 Cell(if (set.useCustom && set.customMsg.isNotBlank()) "دلخواه" else if (c.late) "مدت‌هاست" else "یادآوری", 80); Cell(c.o.notes, 260)
                 TextButton(

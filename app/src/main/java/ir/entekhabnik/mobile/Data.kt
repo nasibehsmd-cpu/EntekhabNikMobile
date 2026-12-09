@@ -26,7 +26,8 @@ data class Order(
     @ColumnInfo(defaultValue = "''") val time: String = "",     // تایم، مثلاً صبح۹
     @ColumnInfo(defaultValue = "''") val code: String = "",     // کد پیگیری (خالی؛ در صورت نیاز دستی پر می‌شود)
     @ColumnInfo(defaultValue = "0") val account: Long = 0,      // حساب
-    @ColumnInfo(defaultValue = "''") val received: String = ""  // دریافت شد
+    @ColumnInfo(defaultValue = "''") val received: String = "", // دریافت شد
+    @ColumnInfo(defaultValue = "0") val cancelled: Boolean = false // لغو‌شده؛ در «سفارش‌ها» به‌صورت «آذر کنسل» نمایش داده می‌شود
 )
 
 @Entity(tableName = "replies")
@@ -52,7 +53,7 @@ interface AppDao {
     @Query("UPDATE replies SET handled = 1 WHERE id = :id") suspend fun handleReply(id: Long)
 }
 
-@Database(entities = [Order::class, Reply::class], version = 3, exportSchema = false)
+@Database(entities = [Order::class, Reply::class], version = 4, exportSchema = false)
 abstract class AppDb : RoomDatabase() {
     abstract fun dao(): AppDao
 
@@ -69,6 +70,10 @@ abstract class AppDb : RoomDatabase() {
                         db.execSQL("ALTER TABLE orders ADD COLUMN code TEXT NOT NULL DEFAULT ''")
                         db.execSQL("ALTER TABLE orders ADD COLUMN account INTEGER NOT NULL DEFAULT 0")
                         db.execSQL("ALTER TABLE orders ADD COLUMN received TEXT NOT NULL DEFAULT ''")
+                    }
+                }, object : Migration(3, 4) {
+                    override fun migrate(db: SupportSQLiteDatabase) {
+                        db.execSQL("ALTER TABLE orders ADD COLUMN cancelled INTEGER NOT NULL DEFAULT 0")
                     }
                 })
                 .build().also { inst = it }

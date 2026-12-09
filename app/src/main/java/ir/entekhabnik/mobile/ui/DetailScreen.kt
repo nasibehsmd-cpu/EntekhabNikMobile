@@ -26,6 +26,7 @@ fun DetailScreen(vm: AppViewModel, id: Long, onBack: () -> Unit) {
     var rcv by remember(id) { mutableStateOf(o.received) }
     var confirmDel by remember { mutableStateOf(false) }
     var reg by remember { mutableStateOf(false) }
+    var cancelAsk by remember { mutableStateOf(false) }
     val number = callNumber(o)
 
     LazyColumn(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -34,7 +35,7 @@ fun DetailScreen(vm: AppViewModel, id: Long, onBack: () -> Unit) {
         item {
             Column {
                 KV("بخش", if (o.registered) "ثبت‌شده" else "سفارش‌ها")
-                KV("تاریخ نظافت", (Jal.base(o.month, o.day)?.let { Jal.weekday(it) + " " } ?: "") + "${o.day} ${o.month}")
+                KV("تاریخ نظافت", (Jal.base(o.month, o.day)?.let { Jal.weekday(it) + " " } ?: "") + "${o.day} ${monthLabel(o)}")
                 KV("آدرس", o.address)
                 KV("مبلغ", if (o.amount > 0) money(o.amount) + " ریال" else "")
                 KV("موبایل", o.mobile); KV("ثابت", o.landline)
@@ -82,13 +83,25 @@ fun DetailScreen(vm: AppViewModel, id: Long, onBack: () -> Unit) {
         }
         item {
             if (!o.registered) Button(onClick = { reg = true }, modifier = Modifier.fillMaxWidth()) { Text("✅ ثبت سفارش (انتقال به ثبت‌شده‌ها)") }
-            else OutlinedButton(onClick = { vm.unregister(o) }, modifier = Modifier.fillMaxWidth()) { Text("برگرداندن به سفارش‌ها") }
+            else Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedButton(onClick = { cancelAsk = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text("❌ لغو سفارش (کنسلی)", color = MaterialTheme.colorScheme.error)
+                }
+                OutlinedButton(onClick = { vm.unregister(o) }, modifier = Modifier.fillMaxWidth()) { Text("برگرداندن به سفارش‌ها (بدون کنسلی)") }
+            }
         }
         item {
             OutlinedButton(onClick = { confirmDel = true }, modifier = Modifier.fillMaxWidth()) { Text("🗑 حذف", color = MaterialTheme.colorScheme.error) }
         }
     }
     if (reg) RegisterDialog(o, parseDay(text)?.toString() ?: "", { reg = false }, time = parseTime(text)) { g -> vm.register(o, g); reg = false }
+    if (cancelAsk) AlertDialog(
+        onDismissRequest = { cancelAsk = false },
+        title = { Text("سفارش «${o.customer}» لغو شود؟") },
+        text = { Text("از ثبت‌شده‌ها برمی‌گردد به سفارش‌ها و در ستون «روز» نوشته می‌شود «${monthName(o.month)} کنسل».") },
+        confirmButton = { TextButton(onClick = { vm.cancelOrder(o); cancelAsk = false; onBack() }) { Text("بله، لغو شود") } },
+        dismissButton = { TextButton(onClick = { cancelAsk = false }) { Text("انصراف") } }
+    )
     if (confirmDel) AlertDialog(
         onDismissRequest = { confirmDel = false },
         title = { Text("«${o.customer}» حذف شود؟") },

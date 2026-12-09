@@ -99,7 +99,7 @@ fun CallScreen(vm: AppViewModel) {
                     Box(Modifier.width(48.dp)) {
                         Checkbox(checked = sel[c.o.id] == true, enabled = p.isNotEmpty(), onCheckedChange = { if (it) sel[c.o.id] = true else sel.remove(c.o.id) })
                     }
-                    Cell(if (c.prio) "⭐" else "", 40); Cell(c.o.month, 110); Cell(c.o.day, 60); Cell(c.o.customer, 120); Cell(c.o.staff, 130)
+                    Cell(if (c.prio) "⭐" else "", 40); Cell(monthLabel(c.o), 110); Cell(c.o.day, 60); Cell(c.o.customer, 120); Cell(c.o.staff, 130)
                     Cell(if (p.isEmpty()) "⚠️ ناقص" else p, 120); Cell(c.o.job, 90); Cell(c.o.notes, 260); Cell(c.o.followDate, 100)
                 }
             }
@@ -152,7 +152,7 @@ fun CallScreen(vm: AppViewModel) {
             }
             Text("مشتری ${idx + 1} از ${queue.size}")
             Text(o.customer, style = MaterialTheme.typography.headlineSmall)
-            KV("شماره", callNumber(o)); KV("پرسنل معرفی‌شده", o.staff); KV("آدرس", o.address); KV("نوع کار", o.job); KV("تاریخ نظافت", "${o.day} ${o.month}"); KV("توضیحات", o.notes); KV("تاریخ", o.followDate)
+            KV("شماره", callNumber(o)); KV("پرسنل معرفی‌شده", o.staff); KV("آدرس", o.address); KV("نوع کار", o.job); KV("تاریخ نظافت", "${o.day} ${monthLabel(o)}"); KV("توضیحات", o.notes); KV("تاریخ", o.followDate)
             if (sims.size > 1) Dropdown("سیم‌کارت", sims[simIdx.coerceIn(0, sims.size - 1)].second, sims.map { it.second }, { simIdx = sims.indexOfFirst { s -> s.second == it }.coerceAtLeast(0) })
             Button(onClick = { placeCall(ctx, callNumber(o), sims.getOrNull(simIdx)?.first) }, modifier = Modifier.fillMaxWidth()) { Text("📞 تماس با ${callNumber(o)}") }
             CField(value = note, onValueChange = { note = it }, label = { Text("مشتری چه گفت؟ (بنویس و Enter بزن تا تماس بعدی)") }, singleLine = true, imeAction = ImeAction.Done, onDone = saveNext, modifier = Modifier.fillMaxWidth())

@@ -165,7 +165,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val f = dao.get(o.id) ?: return@launch
         dao.updateOrder(
             f.copy(
-                registered = true, month = "${MONTHS[r.date.m - 1]} ${r.date.y}", day = r.date.d.toString(),
+                registered = true, cancelled = false, month = "${MONTHS[r.date.m - 1]} ${r.date.y}", day = r.date.d.toString(),
                 customer = r.customer.ifBlank { f.customer }, address = r.address,
                 amount = r.amount, staff = r.staff, job = r.job, time = r.time, account = if (r.account != 0L) r.account else f.account, followDate = Jal.today().toString(),
                 nextDate = "", status = "باقی بماند",
@@ -176,7 +176,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun unregister(o: Order) = viewModelScope.launch {
         val f = dao.get(o.id) ?: return@launch
-        dao.updateOrder(f.copy(registered = false))
+        dao.updateOrder(f.copy(registered = false, cancelled = false))
+    }
+
+    /** لغو سفارش ثبت‌شده: به «سفارش‌ها» برمی‌گردد و ماهش «آذر کنسل» نوشته می‌شود؛ ستون «تاریخ» تاریخ امروز می‌شود */
+    fun cancelOrder(o: Order) = viewModelScope.launch {
+        val f = dao.get(o.id) ?: return@launch
+        dao.updateOrder(f.copy(registered = false, cancelled = true, followDate = Jal.today().toString(), nextDate = ""))
     }
 
     fun delete(o: Order) = viewModelScope.launch { dao.deleteOrder(o.id) }
@@ -297,7 +303,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 w.write("\uFEFF")
                 w.write("روز,تاریخ,مشتری,آدرس,مبلغ (ریال),ثابت,موبایل,پرسنل معرفی‌شده,نوع کار,توضیحات,تاریخ,بخش,ساعت,کد پیگیری,حساب,دریافت شد\n")
                 for (o in all) w.write(
-                    listOf(o.month, o.day, o.customer, o.address, o.amount.toString(), o.landline, o.mobile, o.staff, o.job, o.notes, o.followDate, if (o.registered) "ثبت‌شده" else "سفارش", o.time, o.code, o.account.toString(), o.received)
+                    listOf(monthLabel(o), o.day, o.customer, o.address, o.amount.toString(), o.landline, o.mobile, o.staff, o.job, o.notes, o.followDate, if (o.registered) "ثبت‌شده" else if (o.cancelled) "کنسل" else "سفارش", o.time, o.code, o.account.toString(), o.received)
                         .joinToString(",") { csv(it) } + "\n"
                 )
             }
@@ -332,7 +338,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     regRow(o).mapIndexed { i, v -> if ((i == 5 || i == 12) && v.isNotEmpty()) v.toLong() else v }
                 }
                 else listOf(head) + all.filter { !it.registered }.map { o ->
-                    listOf<Any>(o.month, o.day, o.customer, o.address, o.amount, o.landline, o.mobile, o.staff, o.job, o.notes, o.followDate)
+                    listOf<Any>(monthLabel(o), o.day, o.customer, o.address, o.amount, o.landline, o.mobile, o.staff, o.job, o.notes, o.followDate)
                 }
             val sheets = listOf("سفارش‌ها" to rows(false), "ثبت‌شده‌ها" to rows(true))
             val hdr = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
@@ -359,7 +365,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 JSONObject().put("id", o.id).put("month", o.month).put("day", o.day).put("customer", o.customer)
                     .put("address", o.address).put("amount", o.amount).put("landline", o.landline).put("mobile", o.mobile)
                     .put("staff", o.staff).put("job", o.job).put("notes", o.notes).put("followDate", o.followDate)
-                    .put("status", o.status).put("nextDate", o.nextDate).put("registered", o.registered).put("time", o.time).put("code", o.code).put("account", o.account).put("received", o.received)
+                    .put("status", o.status).put("nextDate", o.nextDate).put("registered", o.registered).put("time", o.time).put("code", o.code).put("account", o.account).put("received", o.received).put("cancelled", o.cancelled)
             )
             ctx.contentResolver.openOutputStream(uri)!!.bufferedWriter().use { it.write(JSONObject().put("orders", arr).toString()) }
             "پشتیبان ذخیره شد"
@@ -379,7 +385,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     mobile = j.optString("mobile"), staff = j.optString("staff"), job = j.optString("job"),
                     notes = j.optString("notes"), followDate = j.optString("followDate"), status = j.optString("status", "باقی بماند"),
                     nextDate = j.optString("nextDate"), registered = j.optBoolean("registered"), time = j.optString("time"),
-                    code = j.optString("code"), account = j.optLong("account"), received = j.optString("received")
+                    code = j.optString("code"), account = j.optLong("account"), received = j.optString("received"), cancelled = j.optBoolean("cancelled")
                 )
             }
             dao.clearOrders(); dao.insertOrders(list)
