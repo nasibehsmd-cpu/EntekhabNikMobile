@@ -290,9 +290,22 @@ fun dayMsg(tpl: String, o: Order): String {
     return t.replace("{نوع کار}", job).replace("{کار}", job).replace("{نام}", o.customer)
 }
 
-/** فقط نام ماه از «آذر 1405» (بدون سال) */
-fun monthName(m: String): String =
-    MONTHS.filter { m.contains(it) }.maxByOrNull { it.length } ?: m.trim()
+/** فقط نام ماه از «آذر 1405» یا «آذر کنسل» (بدون سال و بدون کلمهٔ «کنسل»، تا هیچ‌وقت دوبار نوشته نشود) */
+fun monthName(m: String): String {
+    val clean = m.replace(Regex("کنسل(ی)?"), " ").replace(Regex("[\\d۰-۹]+"), " ").replace(Regex("\\s+"), " ").trim()
+    return MONTHS.filter { clean.contains(it) }.maxByOrNull { it.length } ?: clean.ifEmpty { m.trim() }
+}
 
 /** متن ستون «روز» در سفارش‌ها: «آذر 1405» یا برای لغو‌شده‌ها «آذر کنسل» */
 fun monthLabel(o: Order): String = if (o.cancelled) monthName(o.month) + " کنسل" else o.month
+
+/** آیا دو سفارش مال یک مشتری‌اند؟ (موبایل یا ثابت یکسان، یا نام و آدرس یکسان) */
+fun sameCustomer(a: Order, b: Order): Boolean {
+    val ma = normPhone(a.mobile)
+    if (ma.isNotEmpty() && ma == normPhone(b.mobile)) return true
+    val la = normPhone(a.landline)
+    if (la.isNotEmpty() && la == normPhone(b.landline)) return true
+    val na = a.customer.replace(" ", "").trim()
+    val aa = a.address.replace(" ", "").trim()
+    return na.isNotEmpty() && aa.isNotEmpty() && na == b.customer.replace(" ", "").trim() && aa == b.address.replace(" ", "").trim()
+}

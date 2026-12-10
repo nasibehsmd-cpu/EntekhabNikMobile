@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -95,13 +96,32 @@ fun DetailScreen(vm: AppViewModel, id: Long, onBack: () -> Unit) {
         }
     }
     if (reg) RegisterDialog(o, parseDay(text)?.toString() ?: "", { reg = false }, time = parseTime(text)) { g -> vm.register(o, g); reg = false }
-    if (cancelAsk) AlertDialog(
-        onDismissRequest = { cancelAsk = false },
-        title = { Text("سفارش «${o.customer}» لغو شود؟") },
-        text = { Text("از ثبت‌شده‌ها برمی‌گردد به سفارش‌ها و در ستون «روز» نوشته می‌شود «${monthName(o.month)} کنسل».") },
-        confirmButton = { TextButton(onClick = { vm.cancelOrder(o); cancelAsk = false; onBack() }) { Text("بله، لغو شود") } },
-        dismissButton = { TextButton(onClick = { cancelAsk = false }) { Text("انصراف") } }
-    )
+    if (cancelAsk) {
+        // اگر همین مشتری از قبل در «سفارش‌ها» ردیفی دارد، خود کاربر تصمیم می‌گیرد؛ هیچ ردیفی خودکار حذف نمی‌شود
+        val twin = orders.firstOrNull { !it.registered && it.id != o.id && sameCustomer(it, o) }
+        AlertDialog(
+            onDismissRequest = { cancelAsk = false },
+            title = { Text("سفارش «${o.customer}» لغو شود؟") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("همین ردیف از ثبت‌شده‌ها خارج می‌شود (ردیف جدید ساخته نمی‌شود) و در سفارش‌ها در ستون «روز» می‌نویسد «${monthName(o.month)} کنسل».")
+                    if (twin != null) Text(
+                        "⚠️ این مشتری در سفارش‌ها از قبل یک ردیف دارد (${monthLabel(twin)}، روز ${twin.day}). اگر آن ردیف قدیمی حذف نشود، مشتری در سفارش‌ها دو ردیف خواهد داشت.",
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            },
+            confirmButton = {
+                Column(horizontalAlignment = Alignment.End) {
+                    TextButton(onClick = { vm.cancelOrder(o); cancelAsk = false; onBack() }) {
+                        Text(if (twin != null) "لغو و نگه داشتن هر دو ردیف" else "بله، لغو شود")
+                    }
+                    if (twin != null) TextButton(onClick = { vm.cancelOrder(o, twin.id); cancelAsk = false; onBack() }) { Text("لغو و حذف ردیف قدیمی") }
+                }
+            },
+            dismissButton = { TextButton(onClick = { cancelAsk = false }) { Text("انصراف") } }
+        )
+    }
     if (confirmDel) AlertDialog(
         onDismissRequest = { confirmDel = false },
         title = { Text("«${o.customer}» حذف شود؟") },

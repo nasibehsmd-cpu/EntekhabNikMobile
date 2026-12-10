@@ -179,10 +179,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         dao.updateOrder(f.copy(registered = false, cancelled = false))
     }
 
-    /** لغو سفارش ثبت‌شده: به «سفارش‌ها» برمی‌گردد و ماهش «آذر کنسل» نوشته می‌شود؛ ستون «تاریخ» تاریخ امروز می‌شود */
-    fun cancelOrder(o: Order) = viewModelScope.launch {
-        val f = dao.get(o.id) ?: return@launch
-        dao.updateOrder(f.copy(registered = false, cancelled = true, followDate = Jal.today().toString(), nextDate = ""))
+    /**
+     * لغو سفارش ثبت‌شده: همان ردیف (بدون ساخت ردیف جدید) از «ثبت‌شده‌ها» خارج می‌شود و در «سفارش‌ها» با «آذر کنسل» می‌آید.
+     * با یک دستور SQL اتمیک انجام می‌شود؛ اگر کاربر دوباره لغو را بزند هیچ اتفاقی نمی‌افتد.
+     * removeTwinId: ردیف قدیمیِ همان مشتری در «سفارش‌ها» که کاربر خودش خواسته حذف شود (هرگز خودکار حذف نمی‌شود).
+     */
+    fun cancelOrder(o: Order, removeTwinId: Long? = null) = viewModelScope.launch {
+        val changed = dao.cancelRegistered(o.id, Jal.today().toString())
+        if (changed > 0 && removeTwinId != null && removeTwinId != o.id) dao.deleteOrder(removeTwinId)
     }
 
     fun delete(o: Order) = viewModelScope.launch { dao.deleteOrder(o.id) }

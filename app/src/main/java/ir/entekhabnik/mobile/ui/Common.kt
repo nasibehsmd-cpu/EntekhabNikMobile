@@ -4,6 +4,7 @@ import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,10 +48,11 @@ fun Dropdown(label: String, value: String, options: List<String>, onSelect: (Str
 }
 
 @Composable
-fun Cell(t: String, w: Int, bold: Boolean = false, color: Color = Color.Unspecified) {
+fun Cell(t: String, w: Int, bold: Boolean = false, color: Color = Color.Unspecified, onClick: (() -> Unit)? = null) {
     Text(
         t.replace("\n", " | "),
-        modifier = Modifier.width(w.dp).padding(horizontal = 6.dp, vertical = 5.dp),
+        modifier = Modifier.width(w.dp).then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
+            .padding(horizontal = 6.dp, vertical = 5.dp),
         fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
         fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal, color = color
     )
@@ -59,6 +61,37 @@ fun Cell(t: String, w: Int, bold: Boolean = false, color: Color = Color.Unspecif
 @Composable
 fun HeaderRow(cols: List<Pair<String, Int>>) {
     Row(Modifier.background(Color(0xFFFFEB00))) { cols.forEach { c -> Cell(c.first, c.second, true, Color.Black) } }
+}
+
+/** ردیف عنوان زرد؛ روی هر ستون دکمهٔ فیلتر و مرتب‌سازی (مثل Show filter buttons اکسل) */
+@Composable
+fun FilterHeader(
+    cols: List<Pair<String, Int>>, lead: Int, options: (Int) -> List<String>, active: Map<Int, String>,
+    sortCol: Int, sortAsc: Boolean, onSort: (Int, Boolean?) -> Unit, onPick: (Int, String?) -> Unit
+) {
+    Row(Modifier.background(Color(0xFFFFEB00))) {
+        Box(Modifier.width(lead.dp))
+        cols.forEachIndexed { i, c ->
+            var open by remember { mutableStateOf(false) }
+            Box(Modifier.width(c.second.dp).clickable { open = true }) {
+                Text(
+                    c.first + " ▾" + (if (active.containsKey(i)) " ●" else "") + (if (sortCol == i) (if (sortAsc) " ↑" else " ↓") else ""),
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp),
+                    fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.Black, maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+                DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                    DropdownMenuItem(text = { Text("⬆ مرتب‌سازی صعودی") }, onClick = { onSort(i, true); open = false })
+                    DropdownMenuItem(text = { Text("⬇ مرتب‌سازی نزولی") }, onClick = { onSort(i, false); open = false })
+                    if (sortCol == i) DropdownMenuItem(text = { Text("↺ حذف مرتب‌سازی") }, onClick = { onSort(i, null); open = false })
+                    Divider()
+                    DropdownMenuItem(text = { Text("✕ حذف فیلتر این ستون") }, onClick = { onPick(i, null); open = false })
+                    options(i).forEach { v ->
+                        DropdownMenuItem(text = { Text(v.ifEmpty { "(خالی)" }, maxLines = 1) }, onClick = { onPick(i, v); open = false })
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable

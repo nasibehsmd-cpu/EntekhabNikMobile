@@ -2,6 +2,7 @@ package ir.entekhabnik.mobile
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
@@ -21,6 +22,11 @@ class OFlt {
     var month by mutableStateOf("")
     var staff by mutableStateOf("")
     var q by mutableStateOf("")
+    /** فیلتر هر ستون مثل «Show filter buttons» اکسل: شمارهٔ ستون ← مقدار انتخاب‌شده */
+    val cols = mutableStateMapOf<Int, String>()
+    /** مرتب‌سازی: شمارهٔ ستون (-1 = بدون مرتب‌سازی) و جهت */
+    var sortCol by mutableIntStateOf(-1)
+    var sortAsc by mutableStateOf(true)
 }
 
 class Flt {

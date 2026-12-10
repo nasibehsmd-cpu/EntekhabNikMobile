@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ir.entekhabnik.mobile.*
@@ -25,6 +26,23 @@ val ORDER_COLS = listOf(
     "روز" to 110, "تاریخ" to 60, "مشتری" to 120, "آدرس" to 220, "مبلغ (ریال)" to 110,
     "ثابت" to 100, "موبایل" to 110, "پرسنل معرفی‌شده" to 130, "نوع کار" to 90, "توضیحات" to 260, "تاریخ" to 100
 )
+
+/** متن خانهٔ ستون i همان‌طور که در جدول دیده می‌شود (برای فیلتر ستون‌ها) */
+fun cellText(o: Order, registered: Boolean, i: Int): String {
+    val t = if (registered) {
+        when (i) {
+            0 -> o.code; 1 -> Jal.base(o.month, o.day)?.let { Jal.weekday(it) } ?: ""; 2 -> o.day; 3 -> o.customer; 4 -> o.address
+            5 -> money(o.amount); 6 -> o.landline; 7 -> o.mobile; 8 -> o.staff; 9 -> o.job; 10 -> o.time; 11 -> o.notes
+            12 -> money(o.account); else -> o.received
+        }
+    } else {
+        when (i) {
+            0 -> monthLabel(o); 1 -> o.day; 2 -> o.customer; 3 -> o.address; 4 -> money(o.amount); 5 -> o.landline; 6 -> o.mobile
+            7 -> o.staff; 8 -> o.job; 9 -> o.notes; else -> o.followDate
+        }
+    }
+    return t.replace("\n", " | ")
+}
 
 /** جدول مثل اکسل. registered=false: «سفارش‌ها»، registered=true: «ثبت‌شده‌ها» */
 @Composable
@@ -44,11 +62,15 @@ fun OrdersScreen(vm: AppViewModel, registered: Boolean, onOpen: (Long) -> Unit) 
     val months = orders.map { monthLabel(it) }.distinct()
         .sortedBy { lbl -> orders.firstOrNull { monthLabel(it) == lbl }?.let { Jal.base(it.month, "1")?.key } ?: 0 }
     val staffs = orders.map { it.staff }.filter { it.isNotBlank() }.distinct()
-    val list = orders.filter { o ->
-        (month.isEmpty() || monthLabel(o) == month) && (staff.isEmpty() || o.staff == staff) &&
-            (q.isBlank() || listOf(o.customer, o.address, o.mobile, o.landline, o.job, o.notes).any { it.contains(q.trim()) })
-    }
     val cols = if (registered) REG_COLS else ORDER_COLS
+    var editing by remember { mutableStateOf<Pair<Long, Int>?>(null) }
+    // ترتیب: ۱) ماه/پرسنل ۲) جست‌وجو در همهٔ ستون‌ها ۳) فیلتر ستون‌ها ۴) مرتب‌سازی؛ هر مرحله مستقل از بقیه است
+    val filtered = orders.filter { o ->
+        (month.isEmpty() || monthLabel(o) == month) && (staff.isEmpty() || o.staff == staff) &&
+            matchesSearch(o, registered, cols.size, q) &&
+            fl.cols.all { e -> cellText(o, registered, e.key) == e.value }
+    }
+    val list = sortOrders(filtered, registered, fl.sortCol, fl.sortAsc)
     val hs = rememberScrollState()
     Column(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (!registered) {
@@ -91,22 +113,34 @@ fun OrdersScreen(vm: AppViewModel, registered: Boolean, onOpen: (Long) -> Unit) 
         if (orders.isEmpty()) {
             Text(if (registered) "هنوز سفارشی ثبت نشده. وقتی مشتری سفارش بدهد اینجا دیده می‌شود." else "هنوز چیزی نیست. جدول اکسل را Copy کن و دکمهٔ بالا را بزن.")
         }
+        if (fl.cols.isNotEmpty()) TextButton(onClick = { fl.cols.clear() }) { Text("✕ پاک کردن فیلتر ستون‌ها (${fl.cols.size})") }
         Box(Modifier.weight(1f).fillMaxWidth().horizontalScroll(hs)) {
             Column(Modifier.fillMaxHeight()) {
-                HeaderRow(cols)
+                FilterHeader(
+                    cols, lead = 40,
+                    options = { i -> orders.map { cellText(it, registered, i) }.distinct().sorted().take(300) },
+                    active = fl.cols,
+                    sortCol = fl.sortCol, sortAsc = fl.sortAsc,
+                    onSort = { i, asc ->
+                        if (asc == null) { fl.sortCol = -1 } else { fl.sortCol = i; fl.sortAsc = asc }
+                    },
+                    onPick = { i, v ->
+                        if (v == null) { fl.cols.remove(i) } else { fl.cols[i] = v }
+                    }
+                )
                 LazyColumn(Modifier.weight(1f)) {
                     items(list, key = { it.id }) { o ->
                         Column {
-                            Row(Modifier.clickable { onOpen(o.id) }) {
-                                if (registered) {
-                                    Cell(o.code, 90); Cell(Jal.base(o.month, o.day)?.let { Jal.weekday(it) } ?: "", 80); Cell(o.day, 60)
-                                    Cell(o.customer, 120); Cell(o.address, 240); Cell(money(o.amount), 100); Cell(o.landline, 100)
-                                    Cell(o.mobile, 110); Cell(o.staff, 130); Cell(o.job, 90); Cell(o.time, 80)
-                                    Cell(o.notes, 240); Cell(money(o.account), 100); Cell(o.received, 90)
-                                } else {
-                                    Cell(monthLabel(o), 110); Cell(o.day, 60); Cell(o.customer, 120); Cell(o.address, 220)
-                                    Cell(money(o.amount), 110); Cell(o.landline, 100); Cell(o.mobile, 110)
-                                    Cell(o.staff, 130); Cell(o.job, 90); Cell(o.notes, 260); Cell(o.followDate, 100)
+                            Row {
+                                Text(
+                                    "📂", modifier = Modifier.width(40.dp).clickable { onOpen(o.id) }.padding(vertical = 5.dp),
+                                    textAlign = TextAlign.Center, fontSize = 14.sp
+                                )
+                                cols.forEachIndexed { i, c ->
+                                    Cell(cellText(o, registered, i), c.second, onClick = {
+                                        if (fieldOf(registered, i) == F.WEEKDAY) toast(ctx, "روز هفته از روی تاریخ خودکار حساب می‌شود؛ ستون «تاریخ» را ویرایش کن")
+                                        else editing = Pair(o.id, i)
+                                    })
                                 }
                             }
                             Divider()
@@ -147,4 +181,13 @@ fun OrdersScreen(vm: AppViewModel, registered: Boolean, onOpen: (Long) -> Unit) 
         confirmButton = { TextButton(onClick = { vm.deleteMany(list.map { it.id }); confirmDel = false }) { Text("بله، حذف شود") } },
         dismissButton = { TextButton(onClick = { confirmDel = false }) { Text("انصراف") } }
     )
+
+    editing?.let { e ->
+        val eo = all.firstOrNull { it.id == e.first }
+        if (eo == null) LaunchedEffect(e) { editing = null }
+        else CellEditDialog(eo, registered, e.second, cols[e.second].first, { editing = null }) { newText ->
+            vm.update(eo.id) { x -> applyCellEdit(x, registered, e.second, newText).first ?: x }
+            editing = null
+        }
+    }
 }

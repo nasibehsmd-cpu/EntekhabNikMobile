@@ -47,6 +47,10 @@ interface AppDao {
     @Insert suspend fun insertOrders(l: List<Order>)
     @Update suspend fun updateOrder(o: Order)
     @Query("DELETE FROM orders WHERE id = :id") suspend fun deleteOrder(id: Long)
+
+    /** لغوِ یک‌مرحله‌ای و تکرارشدنی: فقط اگر هنوز «ثبت‌شده» باشد تغییر می‌کند؛ بار دوم هیچ کاری نمی‌کند (۰ ردیف). ردیف جدید هرگز ساخته نمی‌شود. */
+    @Query("UPDATE orders SET registered = 0, cancelled = 1, followDate = :today, nextDate = '' WHERE id = :id AND registered = 1")
+    suspend fun cancelRegistered(id: Long, today: String): Int
     @Query("DELETE FROM orders") suspend fun clearOrders()
     @Query("SELECT * FROM replies ORDER BY time DESC") fun replies(): Flow<List<Reply>>
     @Insert suspend fun insertReply(r: Reply)
