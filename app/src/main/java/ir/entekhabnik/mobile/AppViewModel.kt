@@ -193,6 +193,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (changed > 0 && removeTwinId != null && removeTwinId != o.id) dao.deleteOrder(removeTwinId)
     }
 
+    /** ثبت مشتری جدید در «سفارش‌ها» (ردیف تازه؛ چیزی جابه‌جا یا حذف نمی‌شود) */
+    fun addCustomer(o: Order) = viewModelScope.launch { dao.insertOrders(listOf(o)) }
+
     /** ثبت یک ردیف تازه در «ثبت‌شده‌ها» (آدرس جدید)؛ جای نمایشش با تاریخ‌اش تعیین می‌شود نه انتهای فهرست */
     fun addRegistered(o: Order) = viewModelScope.launch { dao.insertOrders(listOf(o)) }
 

@@ -65,6 +65,7 @@ fun OrdersScreen(vm: AppViewModel, registered: Boolean, onOpen: (Long) -> Unit) 
     val cols = if (registered) REG_COLS else ORDER_COLS
     var editing by remember { mutableStateOf<Pair<Long, Int>?>(null) }
     var showNew by remember { mutableStateOf(false) }
+    var showNewCustomer by remember { mutableStateOf(false) }
     // ترتیب: ۱) ماه/پرسنل ۲) جست‌وجو در همهٔ ستون‌ها ۳) فیلتر ستون‌ها ۴) مرتب‌سازی؛ هر مرحله مستقل از بقیه است
     val filtered = orders.filter { o ->
         (month.isEmpty() || monthLabel(o) == month) && (staff.isEmpty() || o.staff == staff) &&
@@ -76,6 +77,7 @@ fun OrdersScreen(vm: AppViewModel, registered: Boolean, onOpen: (Long) -> Unit) 
     val hs = rememberScrollState()
     Column(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (!registered) {
+            Button(onClick = { showNewCustomer = true }, modifier = Modifier.fillMaxWidth()) { Text("➕ ثبت مشتری جدید") }
             Button(
                 onClick = {
                     val t = clip.getText()?.text.orEmpty()
@@ -195,4 +197,8 @@ fun OrdersScreen(vm: AppViewModel, registered: Boolean, onOpen: (Long) -> Unit) 
     }
 
     if (showNew) NewRegisteredDialog({ showNew = false }) { o -> vm.addRegistered(o); showNew = false; toast(ctx, "ردیف جدید ثبت شد") }
+
+    if (showNewCustomer) NewCustomerDialog(all, { showNewCustomer = false }) { o ->
+        vm.addCustomer(o); showNewCustomer = false; toast(ctx, "مشتری جدید در سفارش‌ها ثبت شد")
+    }
 }
