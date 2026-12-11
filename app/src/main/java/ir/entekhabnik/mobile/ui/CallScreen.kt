@@ -66,9 +66,10 @@ fun CallScreen(vm: AppViewModel) {
     var regFor by remember { mutableStateOf<Order?>(null) }
     var delFor by remember { mutableStateOf<Order?>(null) }
     var note by vm::cNote
-    var next by vm::cNext
     val all = remember(orders, vm.set.lateMonths) { candidates(orders, vm.set) }
-    val rows = remember(all, f.month, f.job, f.staff, f.win) { applyFilter(all, f) }
+    val rows0 = remember(all, f.month, f.job, f.staff, f.win) { applyFilter(all, f) }
+    val rows = applyColTools(rows0, f, ::callText, ::callDate)
+    val selCount = rows.count { sel[it.o.id] == true }
     val months = monthsOf(orders)
     val jobs = orders.map { it.job }.filter { it.isNotBlank() }.distinct()
     val staffs = orders.map { it.staff }.filter { it.isNotBlank() }.distinct()
@@ -80,19 +81,45 @@ fun CallScreen(vm: AppViewModel) {
     LaunchedEffect(Unit) { if (stage != 0 && sims.isEmpty()) sims = loadSims(ctx) }
     val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         sims = loadSims(ctx); simIdx = 0; idx = 0; stage = 2
+        vm.cDrafts.clear(); vm.cDir = 1; note = ""
     }
 
     if (stage == 0) {
         LazyColumn(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item { FilterBar(f, months, jobs, full = false, staffs = staffs) }
             item {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(onClick = { f.showFilters = !f.showFilters }) {
+                        Text(if (f.showFilters) "🔼 پنهان کردن دکمه‌های فیلتر" else "🔽 نمایش دکمه‌های فیلتر", fontSize = 13.sp)
+                    }
+                    if (f.colFilters.isNotEmpty() || f.sortCol >= 0) TextButton(onClick = { f.colFilters.clear(); f.sortCol = -1 }) {
+                        Text("✕ پاک کردن فیلتر و مرتب‌سازی ستون‌ها", fontSize = 12.sp)
+                    }
+                }
+            }
+            item {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedButton(onClick = { sel.clear(); rows.forEach { if (callNumber(it.o).isNotEmpty()) sel[it.o.id] = true } }, modifier = Modifier.weight(1f)) { Text("انتخاب همه") }
                     OutlinedButton(onClick = { sel.clear() }, modifier = Modifier.weight(1f)) { Text("هیچ‌کدام") }
                 }
             }
-            item { Text("انتخاب‌شده: ${sel.size} از ${rows.size} | ⚠️ یعنی شمارهٔ ناقص (قابل انتخاب نیست)") }
-            item { Box(Modifier.horizontalScroll(hs)) { HeaderRow(listOf("" to 48, "⭐" to 40, "روز" to 110, "تاریخ" to 60, "مشتری" to 120, "پرسنل معرفی‌شده" to 130, "شماره" to 120, "نوع کار" to 90, "توضیحات" to 260, "تاریخ" to 100)) } }
+            item { Text("انتخاب‌شده: $selCount از ${rows.size} | ⚠️ یعنی شمارهٔ ناقص (قابل انتخاب نیست)") }
+            item {
+                Box(Modifier.horizontalScroll(hs)) {
+                    if (f.showFilters) FilterHeader(
+                        CALL_COLS, lead = 0,
+                        options = { i -> rows0.map { callText(it, i) }.distinct().sorted().take(300) },
+                        active = f.colFilters, sortCol = f.sortCol, sortAsc = f.sortAsc,
+                        onSort = { i, asc ->
+                            if (asc == null) { f.sortCol = -1 } else { f.sortCol = i; f.sortAsc = asc }
+                        },
+                        onPick = { i, v ->
+                            if (v == null) { f.colFilters.remove(i) } else { f.colFilters[i] = v }
+                        },
+                        disabled = setOf(0)
+                    ) else HeaderRow(CALL_COLS)
+                }
+            }
             items(rows, key = { it.o.id }) { c ->
                 val p = callNumber(c.o)
                 Row(Modifier.horizontalScroll(hs), verticalAlignment = Alignment.CenterVertically) {
@@ -104,12 +131,12 @@ fun CallScreen(vm: AppViewModel) {
                 }
             }
             item {
-                Button(onClick = { if (sel.isEmpty()) toast(ctx, "اول مشتری‌ها را تیک بزن") else confirm = true }, modifier = Modifier.fillMaxWidth()) { Text("شروع صف تماس") }
+                Button(onClick = { if (selCount == 0) toast(ctx, "اول مشتری‌ها را تیک بزن") else confirm = true }, modifier = Modifier.fillMaxWidth()) { Text("شروع صف تماس") }
             }
         }
         if (confirm) AlertDialog(
             onDismissRequest = { confirm = false },
-            title = { Text("تماس با ${sel.size} مشتری شروع شود؟") },
+            title = { Text("تماس با $selCount مشتری شروع شود؟") },
             text = { Text("هر تماس فقط با فشردن دکمهٔ تماس برقرار می‌شود و همیشه می‌توانی توقف یا لغو کنی.") },
             confirmButton = {
                 TextButton(onClick = {
@@ -137,41 +164,53 @@ fun CallScreen(vm: AppViewModel) {
     when {
         curId == null -> Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("صف تمام شد ✓", style = MaterialTheme.typography.titleLarge)
+            if (queue.isNotEmpty()) OutlinedButton(
+                onClick = { vm.cDir = -1; idx = queue.size - 1; note = vm.cDrafts[queue.last()] ?: "" },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("→ برگشت به آخرین مشتری") }
             Button(onClick = { stage = 0 }, modifier = Modifier.fillMaxWidth()) { Text("بازگشت") }
         }
-        o == null -> LaunchedEffect(idx) { idx++ }
+        o == null -> LaunchedEffect(idx) {
+            // رد شدن از مشتری حذف‌شده، در همان جهتی که کاربر می‌رفت (قبلی یا بعدی)
+            idx += vm.cDir
+            if (idx < 0) { idx = 0; vm.cDir = 1 }
+        }
         else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             // جواب مشتری را بنویس و Enter/Done بزن یا «ثبت جواب و تماس بعدی»؛ در توضیحات ثبت می‌شود و صف به مشتری بعدی می‌رود
             val saveNext: () -> Unit = {
                 if (note.isBlank()) toast(ctx, "اول جواب مشتری را بنویس")
-                else {
-                    val nx = if (next.isBlank()) null else Jal.parse(next)?.toString()
-                    if (next.isNotBlank() && nx == null) toast(ctx, "تاریخ پیگیری درست نیست")
-                    else { vm.addNote(o, note.trim(), null, nx); note = ""; next = ""; idx++ }
-                }
+                else { vm.addNote(o, note.trim()); vm.cDrafts.remove(o.id); note = ""; vm.cDir = 1; idx++ }
             }
-            Text("مشتری ${idx + 1} از ${queue.size}")
+            // رفتن به مشتری قبلی/بعدی؛ جوابِ نیمه‌نوشته‌شدهٔ هر مشتری برای خودش نگه داشته می‌شود
+            val goTo: (Int) -> Unit = { target ->
+                if (note.isBlank()) vm.cDrafts.remove(o.id) else vm.cDrafts[o.id] = note
+                vm.cDir = if (target >= idx) 1 else -1
+                idx = target
+                note = queue.getOrNull(target)?.let { vm.cDrafts[it] } ?: ""
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(onClick = { goTo(idx - 1) }, enabled = idx > 0, modifier = Modifier.weight(1f)) { Text("→ مشتری قبلی") }
+                Text("${idx + 1} / ${queue.size}", fontSize = 13.sp)
+                OutlinedButton(onClick = { goTo(idx + 1) }, enabled = idx < queue.size - 1, modifier = Modifier.weight(1f)) { Text("مشتری بعدی ←") }
+            }
             Text(o.customer, style = MaterialTheme.typography.headlineSmall)
             KV("شماره", callNumber(o)); KV("پرسنل معرفی‌شده", o.staff); KV("آدرس", o.address); KV("نوع کار", o.job); KV("تاریخ نظافت", "${o.day} ${monthLabel(o)}"); KV("توضیحات", o.notes); KV("تاریخ", o.followDate)
             if (sims.size > 1) Dropdown("سیم‌کارت", sims[simIdx.coerceIn(0, sims.size - 1)].second, sims.map { it.second }, { simIdx = sims.indexOfFirst { s -> s.second == it }.coerceAtLeast(0) })
             Button(onClick = { placeCall(ctx, callNumber(o), sims.getOrNull(simIdx)?.first) }, modifier = Modifier.fillMaxWidth()) { Text("📞 تماس با ${callNumber(o)}") }
             CField(value = note, onValueChange = { note = it }, label = { Text("مشتری چه گفت؟ (بنویس و Enter بزن تا تماس بعدی)") }, singleLine = true, imeAction = ImeAction.Done, onDone = saveNext, modifier = Modifier.fillMaxWidth())
-            CField(value = next, onValueChange = { next = it }, label = { Text("پیگیری بعدی (شمسی) — اختیاری") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             Button(onClick = saveNext, modifier = Modifier.fillMaxWidth()) { Text("✅ ثبت جواب و تماس بعدی") }
             RES.forEach { r ->
                 OutlinedButton(
                     onClick = {
                         if (r.second == "REG") { regFor = o; return@OutlinedButton }
-                        val nx = if (next.isBlank()) null else Jal.parse(next)?.toString()
-                        if (next.isNotBlank() && nx == null) { toast(ctx, "تاریخ پیگیری درست نیست"); return@OutlinedButton }
-                        vm.addNote(o, if (note.isBlank()) r.first else "${r.first}: ${note.trim()}", r.second, nx)
-                        note = ""; next = ""; idx++
+                        vm.addNote(o, if (note.isBlank()) r.first else "${r.first}: ${note.trim()}", r.second)
+                        vm.cDrafts.remove(o.id); note = ""; vm.cDir = 1; idx++
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) { Text(r.first) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedButton(onClick = { idx++ }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(4.dp)) { Text("رد کردن", fontSize = 12.sp) }
+                OutlinedButton(onClick = { goTo(idx + 1) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(4.dp)) { Text("رد کردن", fontSize = 12.sp) }
                 OutlinedButton(onClick = { stage = 3 }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(4.dp)) { Text("توقف", fontSize = 12.sp) }
                 OutlinedButton(onClick = { stage = 0 }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(4.dp)) { Text("لغو", fontSize = 12.sp) }
                 OutlinedButton(onClick = { delFor = o }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(4.dp)) { Text("🗑 حذف", fontSize = 12.sp, color = MaterialTheme.colorScheme.error) }
@@ -183,14 +222,29 @@ fun CallScreen(vm: AppViewModel) {
             onDismissRequest = { delFor = null },
             title = { Text("«${d.customer}» حذف شود؟") },
             text = { Text("از بخش سفارش‌ها هم حذف می‌شود و قابل بازگشت نیست.") },
-            confirmButton = { TextButton(onClick = { vm.delete(d); delFor = null; note = ""; next = "" }) { Text("بله، حذف شود") } },
+            confirmButton = { TextButton(onClick = { vm.delete(d); vm.cDrafts.remove(d.id); delFor = null; note = "" }) { Text("بله، حذف شود") } },
             dismissButton = { TextButton(onClick = { delFor = null }) { Text("انصراف") } }
         )
     }
     regFor?.let { r ->
         RegisterDialog(r, "", { regFor = null }) { g ->
             vm.register(r, g.copy(note = g.note.ifBlank { note.trim() }))
-            regFor = null; note = ""; next = ""; idx++
+            vm.cDrafts.remove(r.id); regFor = null; note = ""; vm.cDir = 1; idx++
         }
     }
+}
+
+private val CALL_COLS = listOf("" to 48, "⭐" to 40, "روز" to 110, "تاریخ" to 60, "مشتری" to 120, "پرسنل معرفی‌شده" to 130, "شماره" to 120, "نوع کار" to 90, "توضیحات" to 260, "تاریخ" to 100)
+
+private fun callText(c: Cand, i: Int): String = when (i) {
+    1 -> if (c.prio) "⭐" else ""
+    2 -> monthLabel(c.o); 3 -> c.o.day; 4 -> c.o.customer; 5 -> c.o.staff
+    6 -> callNumber(c.o).ifEmpty { "⚠️ ناقص" }; 7 -> c.o.job; 8 -> c.o.notes.replace("\n", " | "); 9 -> c.o.followDate
+    else -> ""
+}
+
+private fun callDate(c: Cand, i: Int): Int? = when (i) {
+    2, 3 -> Jal.base(c.o.month, c.o.day)?.key
+    9 -> Jal.parse(c.o.followDate)?.key
+    else -> null
 }

@@ -64,13 +64,15 @@ fun OrdersScreen(vm: AppViewModel, registered: Boolean, onOpen: (Long) -> Unit) 
     val staffs = orders.map { it.staff }.filter { it.isNotBlank() }.distinct()
     val cols = if (registered) REG_COLS else ORDER_COLS
     var editing by remember { mutableStateOf<Pair<Long, Int>?>(null) }
+    var showNew by remember { mutableStateOf(false) }
     // ترتیب: ۱) ماه/پرسنل ۲) جست‌وجو در همهٔ ستون‌ها ۳) فیلتر ستون‌ها ۴) مرتب‌سازی؛ هر مرحله مستقل از بقیه است
     val filtered = orders.filter { o ->
         (month.isEmpty() || monthLabel(o) == month) && (staff.isEmpty() || o.staff == staff) &&
             matchesSearch(o, registered, cols.size, q) &&
             fl.cols.all { e -> cellText(o, registered, e.key) == e.value }
     }
-    val list = sortOrders(filtered, registered, fl.sortCol, fl.sortAsc)
+    // «ثبت‌شده‌ها» به‌صورت پیش‌فرض بر اساس تاریخ پشت‌سرهم است (۱۹، ۲۰، ۲۱ …)؛ اگر کاربر ستونی را مرتب کند همان اعمال می‌شود
+    val list = if (fl.sortCol >= 0) sortOrders(filtered, registered, fl.sortCol, fl.sortAsc) else if (registered) byDate(filtered) else filtered
     val hs = rememberScrollState()
     Column(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (!registered) {
@@ -84,6 +86,7 @@ fun OrdersScreen(vm: AppViewModel, registered: Boolean, onOpen: (Long) -> Unit) 
             ) { Text("📋 چسباندن از اکسل") }
         }
         if (registered) {
+            OutlinedButton(onClick = { showNew = true }, modifier = Modifier.fillMaxWidth()) { Text("➕ ثبت ردیف جدید (آدرس جدید)") }
             Button(
                 onClick = {
                     val t = clip.getText()?.text.orEmpty()
@@ -190,4 +193,6 @@ fun OrdersScreen(vm: AppViewModel, registered: Boolean, onOpen: (Long) -> Unit) 
             editing = null
         }
     }
+
+    if (showNew) NewRegisteredDialog({ showNew = false }) { o -> vm.addRegistered(o); showNew = false; toast(ctx, "ردیف جدید ثبت شد") }
 }

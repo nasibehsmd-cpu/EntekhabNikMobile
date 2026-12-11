@@ -93,7 +93,7 @@ fun editText(o: Order, registered: Boolean, col: Int): String = when (fieldOf(re
     F.FOLLOW -> o.followDate
 }
 
-private fun parseAmount(raw: String): Long? {
+fun parseAmount(raw: String): Long? {
     val t = fixDigits(raw).replace(Regex("[,٬\\s]"), "")
     if (t.isEmpty()) return 0L
     val v = t.toDoubleOrNull() ?: return null
@@ -144,4 +144,26 @@ fun applyCellEdit(o: Order, registered: Boolean, col: Int, raw: String): Pair<Or
             else ok(o.copy(month = t, cancelled = false))
         }
     }
+}
+
+/** ترتیب پیش‌فرض «ثبت‌شده‌ها»: بر اساس تاریخ (سال، ماه، روز) پشت‌سرهم؛ ردیف‌های هم‌تاریخ به همان ترتیب قبلی می‌مانند و هر ردیف با آدرس خودش یک‌تکه جابه‌جا می‌شود */
+fun byDate(list: List<Order>): List<Order> {
+    val parts = list.partition { Jal.base(it.month, it.day) != null }
+    return parts.first.sortedBy { Jal.base(it.month, it.day)?.key ?: 0 } + parts.second
+}
+
+/** فیلتر ستون‌ها و مرتب‌سازی برای جدول‌های «تماس» و «یادآور» (مثل جدول سفارش‌ها) */
+fun <T> applyColTools(rows: List<T>, f: Flt, text: (T, Int) -> String, dateKey: (T, Int) -> Int?): List<T> {
+    val filtered = if (f.colFilters.isEmpty()) rows else rows.filter { r -> f.colFilters.all { e -> text(r, e.key) == e.value } }
+    val col = f.sortCol
+    if (col < 0) return filtered
+    val dated = filtered.any { dateKey(it, col) != null }
+    if (dated) {
+        val p = filtered.partition { dateKey(it, col) != null }
+        val sorted = if (f.sortAsc) p.first.sortedBy { dateKey(it, col) } else p.first.sortedByDescending { dateKey(it, col) }
+        return sorted + p.second
+    }
+    val p = filtered.partition { text(it, col).isNotBlank() }
+    val cmp = Comparator<T> { a, b -> FA.compare(text(a, col), text(b, col)) }
+    return (if (f.sortAsc) p.first.sortedWith(cmp) else p.first.sortedWith(cmp.reversed())) + p.second
 }

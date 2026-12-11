@@ -37,6 +37,11 @@ class Flt {
     var until by mutableStateOf("")
     var cnt by mutableStateOf("")
     var win by mutableIntStateOf(30)
+    /** دکمه‌های فیلتر و مرتب‌سازی روی عنوان ستون‌ها (Show filter buttons) */
+    var showFilters by mutableStateOf(false)
+    val colFilters = mutableStateMapOf<Int, String>()
+    var sortCol by mutableIntStateOf(-1)
+    var sortAsc by mutableStateOf(true)
 }
 
 fun monthsLate(due: JDate): Int {

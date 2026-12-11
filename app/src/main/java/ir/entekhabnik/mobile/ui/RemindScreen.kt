@@ -40,6 +40,8 @@ fun RemindScreen(vm: AppViewModel) {
     }
 }
 
+private val SMS_COLS = listOf("" to 48, "⭐" to 40, "روز" to 110, "تاریخ" to 60, "مشتری" to 120, "آدرس" to 220, "موبایل" to 120, "نوع کار" to 90, "موعد" to 100, "پیام" to 80, "توضیحات" to 260, "" to 48)
+
 @Composable
 fun SendTab(vm: AppViewModel) {
     val ctx = LocalContext.current
@@ -53,7 +55,26 @@ fun SendTab(vm: AppViewModel) {
     var delayText by remember { mutableStateOf(set.delaySec.toString()) }
     val ver = set.ver
     val all = remember(orders, ver, set.lateMonths) { candidates(orders, set) }
-    val rows = remember(all, f.month, f.job, f.win) { applyFilter(all, f) }
+    val rows0 = remember(all, f.month, f.job, f.win) { applyFilter(all, f) }
+    val smsText: (Cand, Int) -> String = { c, i ->
+        when (i) {
+            1 -> if (c.prio) "⭐" else ""
+            2 -> monthLabel(c.o); 3 -> c.o.day; 4 -> c.o.customer; 5 -> c.o.address
+            6 -> smsNumber(c.o).ifEmpty { "⚠️ ناقص" }; 7 -> c.o.job; 8 -> c.due.toString()
+            9 -> if (set.useCustom && set.customMsg.isNotBlank()) "دلخواه" else if (c.late) "مدت‌هاست" else "یادآوری"
+            10 -> c.o.notes.replace("\n", " | ")
+            else -> ""
+        }
+    }
+    val smsDate: (Cand, Int) -> Int? = { c, i ->
+        when (i) {
+            2, 3 -> Jal.base(c.o.month, c.o.day)?.key
+            8 -> c.due.key
+            else -> null
+        }
+    }
+    val rows = applyColTools(rows0, f, smsText, smsDate)
+    val selCount = rows.count { sel[it.o.id] == true }
     val months = monthsOf(orders)
     val jobs = orders.map { it.job }.filter { it.isNotBlank() }.distinct()
 
@@ -130,13 +151,38 @@ fun SendTab(vm: AppViewModel) {
         }
         item { FilterBar(f, months, jobs, full = false) }
         item {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(onClick = { f.showFilters = !f.showFilters }) {
+                    Text(if (f.showFilters) "🔼 پنهان کردن دکمه‌های فیلتر" else "🔽 نمایش دکمه‌های فیلتر", fontSize = 13.sp)
+                }
+                if (f.colFilters.isNotEmpty() || f.sortCol >= 0) TextButton(onClick = { f.colFilters.clear(); f.sortCol = -1 }) {
+                    Text("✕ پاک کردن فیلتر و مرتب‌سازی ستون‌ها", fontSize = 12.sp)
+                }
+            }
+        }
+        item {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedButton(onClick = { sel.clear(); rows.forEach { if (smsNumber(it.o).isNotEmpty()) sel[it.o.id] = true } }, modifier = Modifier.weight(1f)) { Text("انتخاب همه") }
                 OutlinedButton(onClick = { sel.clear() }, modifier = Modifier.weight(1f)) { Text("هیچ‌کدام") }
             }
         }
-        item { Text("انتخاب‌شده: ${sel.size} از ${rows.size} (⭐ اولویت از روی توضیحات، ⚠️ شمارهٔ موبایل ناقص)") }
-        item { Box(Modifier.horizontalScroll(hs)) { HeaderRow(listOf("" to 48, "⭐" to 40, "روز" to 110, "تاریخ" to 60, "مشتری" to 120, "آدرس" to 220, "موبایل" to 120, "نوع کار" to 90, "موعد" to 100, "پیام" to 80, "توضیحات" to 260, "" to 48)) } }
+        item { Text("انتخاب‌شده: $selCount از ${rows.size} (⭐ اولویت از روی توضیحات، ⚠️ شمارهٔ موبایل ناقص)") }
+        item {
+            Box(Modifier.horizontalScroll(hs)) {
+                if (f.showFilters) FilterHeader(
+                    SMS_COLS, lead = 0,
+                    options = { i -> rows0.map { smsText(it, i) }.distinct().sorted().take(300) },
+                    active = f.colFilters, sortCol = f.sortCol, sortAsc = f.sortAsc,
+                    onSort = { i, asc ->
+                        if (asc == null) { f.sortCol = -1 } else { f.sortCol = i; f.sortAsc = asc }
+                    },
+                    onPick = { i, v ->
+                        if (v == null) { f.colFilters.remove(i) } else { f.colFilters[i] = v }
+                    },
+                    disabled = setOf(0, 11)
+                ) else HeaderRow(SMS_COLS)
+            }
+        }
         items(rows, key = { it.o.id }) { c ->
             val p = smsNumber(c.o)
             Row(Modifier.horizontalScroll(hs), verticalAlignment = Alignment.CenterVertically) {
@@ -157,7 +203,7 @@ fun SendTab(vm: AppViewModel) {
         }
         item {
             Button(
-                onClick = { if (sel.isEmpty()) toast(ctx, "اول مشتری‌ها را تیک بزن") else if (set.useCustom && set.customMsg.isBlank()) toast(ctx, "متن پیام دلخواه را بنویس") else perm.launch(arrayOf(Manifest.permission.SEND_SMS, Manifest.permission.RECEIVE_SMS)) },
+                onClick = { if (selCount == 0) toast(ctx, "اول مشتری‌ها را تیک بزن") else if (set.useCustom && set.customMsg.isBlank()) toast(ctx, "متن پیام دلخواه را بنویس") else perm.launch(arrayOf(Manifest.permission.SEND_SMS, Manifest.permission.RECEIVE_SMS)) },
                 modifier = Modifier.fillMaxWidth()
             ) { Text("ارسال خودکار یکی‌یکی برای انتخاب‌شده‌ها") }
         }
@@ -165,7 +211,7 @@ fun SendTab(vm: AppViewModel) {
     val firstMsg = rows.firstOrNull { sel[it.o.id] == true }?.let { set.out(it.o, it.late) } ?: ""
     if (confirm) AlertDialog(
         onDismissRequest = { confirm = false },
-        title = { Text("ارسال خودکار ${sel.size} پیامک؟") },
+        title = { Text("ارسال خودکار $selCount پیامک؟") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (firstMsg.isNotEmpty()) Text("نمونهٔ پیام:\n$firstMsg", style = MaterialTheme.typography.bodySmall)

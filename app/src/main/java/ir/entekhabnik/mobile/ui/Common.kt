@@ -67,12 +67,14 @@ fun HeaderRow(cols: List<Pair<String, Int>>) {
 @Composable
 fun FilterHeader(
     cols: List<Pair<String, Int>>, lead: Int, options: (Int) -> List<String>, active: Map<Int, String>,
-    sortCol: Int, sortAsc: Boolean, onSort: (Int, Boolean?) -> Unit, onPick: (Int, String?) -> Unit
+    sortCol: Int, sortAsc: Boolean, onSort: (Int, Boolean?) -> Unit, onPick: (Int, String?) -> Unit,
+    disabled: Set<Int> = emptySet()
 ) {
     Row(Modifier.background(Color(0xFFFFEB00))) {
         Box(Modifier.width(lead.dp))
         cols.forEachIndexed { i, c ->
             var open by remember { mutableStateOf(false) }
+            if (i in disabled) { Cell(c.first, c.second, true, Color.Black); return@forEachIndexed }
             Box(Modifier.width(c.second.dp).clickable { open = true }) {
                 Text(
                     c.first + " ▾" + (if (active.containsKey(i)) " ●" else "") + (if (sortCol == i) (if (sortAsc) " ↑" else " ↓") else ""),

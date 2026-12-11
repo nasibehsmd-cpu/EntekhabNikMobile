@@ -79,6 +79,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var cSim by mutableIntStateOf(0)
     var cNote by mutableStateOf("")
     var cNext by mutableStateOf("")
+    /** پیش‌نویس جوابِ هر مشتری در صف تماس، تا با رفتن به قبلی/بعدی گم نشود */
+    val cDrafts = mutableStateMapOf<Long, String>()
+    /** جهت آخرین حرکت در صف (۱ = بعدی، -۱ = قبلی) برای رد شدن از مشتری‌های حذف‌شده */
+    var cDir by mutableIntStateOf(1)
 
     /** توضیحات قبلی پاک می‌شود، متن جدید جایگزین می‌شود و ستون «تاریخ» آخر هم تاریخ شمسی امروز می‌شود */
     fun setNotes(id: Long, text: String) = viewModelScope.launch {
@@ -188,6 +192,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val changed = dao.cancelRegistered(o.id, Jal.today().toString())
         if (changed > 0 && removeTwinId != null && removeTwinId != o.id) dao.deleteOrder(removeTwinId)
     }
+
+    /** ثبت یک ردیف تازه در «ثبت‌شده‌ها» (آدرس جدید)؛ جای نمایشش با تاریخ‌اش تعیین می‌شود نه انتهای فهرست */
+    fun addRegistered(o: Order) = viewModelScope.launch { dao.insertOrders(listOf(o)) }
 
     fun delete(o: Order) = viewModelScope.launch { dao.deleteOrder(o.id) }
     fun handleReply(r: Reply) = viewModelScope.launch { dao.handleReply(r.id) }
