@@ -66,6 +66,9 @@ fun OrdersScreen(vm: AppViewModel, registered: Boolean, onOpen: (Long) -> Unit) 
     var editing by remember { mutableStateOf<Pair<Long, Int>?>(null) }
     var showNew by remember { mutableStateOf(false) }
     var showNewCustomer by remember { mutableStateOf(false) }
+    var showCustomerChooser by remember { mutableStateOf(false) }
+    var selectedCustomer by remember { mutableStateOf<Order?>(null) }
+    var customerAction by remember { mutableStateOf<Order?>(null) }
     // ترتیب: ۱) ماه/پرسنل ۲) جست‌وجو در همهٔ ستون‌ها ۳) فیلتر ستون‌ها ۴) مرتب‌سازی؛ هر مرحله مستقل از بقیه است
     val filtered = orders.filter { o ->
         (month.isEmpty() || monthLabel(o) == month) && (staff.isEmpty() || o.staff == staff) &&
@@ -78,6 +81,7 @@ fun OrdersScreen(vm: AppViewModel, registered: Boolean, onOpen: (Long) -> Unit) 
     Column(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (!registered) {
             Button(onClick = { showNewCustomer = true }, modifier = Modifier.fillMaxWidth()) { Text("➕ ثبت مشتری جدید") }
+            OutlinedButton(onClick = { showCustomerChooser = true }, modifier = Modifier.fillMaxWidth()) { Text("🧾 ثبت سفارش برای مشتری موجود") }
             Button(
                 onClick = {
                     val t = clip.getText()?.text.orEmpty()
@@ -143,7 +147,8 @@ fun OrdersScreen(vm: AppViewModel, registered: Boolean, onOpen: (Long) -> Unit) 
                                 )
                                 cols.forEachIndexed { i, c ->
                                     Cell(cellText(o, registered, i), c.second, onClick = {
-                                        if (fieldOf(registered, i) == F.WEEKDAY) toast(ctx, "روز هفته از روی تاریخ خودکار حساب می‌شود؛ ستون «تاریخ» را ویرایش کن")
+                                        if (!registered && i == 2) customerAction = o
+                                        else if (fieldOf(registered, i) == F.WEEKDAY) toast(ctx, "روز هفته از روی تاریخ خودکار حساب می‌شود؛ ستون «تاریخ» را ویرایش کن")
                                         else editing = Pair(o.id, i)
                                     })
                                 }
@@ -200,5 +205,40 @@ fun OrdersScreen(vm: AppViewModel, registered: Boolean, onOpen: (Long) -> Unit) 
 
     if (showNewCustomer) NewCustomerDialog(all, { showNewCustomer = false }) { o ->
         vm.addCustomer(o); showNewCustomer = false; toast(ctx, "مشتری جدید در سفارش‌ها ثبت شد")
+    }
+
+    if (showCustomerChooser) ExistingCustomerChooserDialog(
+        customers = all,
+        onDismiss = { showCustomerChooser = false },
+        onSelect = { selectedCustomer = it; showCustomerChooser = false }
+    )
+
+    customerAction?.let { customer ->
+        AlertDialog(
+            onDismissRequest = { customerAction = null },
+            title = { Text(customer.customer) },
+            text = { Text("برای این مشتری چه کاری انجام می‌دهی؟") },
+            confirmButton = {
+                TextButton(onClick = { selectedCustomer = customer; customerAction = null }) { Text("ثبت سفارش جدید") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { editing = Pair(customer.id, 2); customerAction = null }) { Text("ویرایش نام") }
+                    TextButton(onClick = { customerAction = null }) { Text("انصراف") }
+                }
+            }
+        )
+    }
+
+    selectedCustomer?.let { customer ->
+        NewOrderForCustomerDialog(
+            customer = customer,
+            onDismiss = { selectedCustomer = null },
+            onSave = { order ->
+                vm.addCustomer(order)
+                selectedCustomer = null
+                toast(ctx, "سفارش جدید برای ${order.customer} ثبت شد")
+            }
+        )
     }
 }
