@@ -224,7 +224,8 @@ fun OrdersScreen(vm: AppViewModel, registered: Boolean, onOpen: (Long) -> Unit) 
             dismissButton = {
                 Row {
                     TextButton(onClick = { editing = Pair(customer.id, 2); customerAction = null }) { Text("ویرایش نام") }
-                    TextButton(onClick = { customerAction = null }) { Text("انصراف") }
+                    // حذف مستقیم و دائمی فقط همین ردیف (بدون پنجرهٔ تأیید)؛ سفارش‌های دیگر همین مشتری دست‌نخورده می‌مانند
+                    TextButton(onClick = { vm.delete(customer); customerAction = null }) { Text("🗑") }
                 }
             }
         )
@@ -235,9 +236,12 @@ fun OrdersScreen(vm: AppViewModel, registered: Boolean, onOpen: (Long) -> Unit) 
             customer = customer,
             onDismiss = { selectedCustomer = null },
             onSave = { order ->
-                vm.addCustomer(order)
+                // ردیف «سفارش‌ها»ی همین مشتری به «ثبت‌شده‌ها» منتقل می‌شود (همان ردیف، نه ردیف جدید در سفارش‌ها).
+                // اگر مشتری ردیفی در «سفارش‌ها» ندارد (مثلاً فقط ثبت‌شده است)، یک ردیف تازه در «ثبت‌شده‌ها» ساخته می‌شود.
+                val lead = if (!customer.registered) customer else all.firstOrNull { !it.registered && sameCustomer(it, customer) }
+                if (lead != null) vm.moveToRegistered(lead.id, order) else vm.addRegistered(order.copy(registered = true))
                 selectedCustomer = null
-                toast(ctx, "سفارش جدید برای ${order.customer} ثبت شد")
+                toast(ctx, "سفارش ${order.customer} ثبت شد و به «ثبت‌شده‌ها» رفت")
             }
         )
     }

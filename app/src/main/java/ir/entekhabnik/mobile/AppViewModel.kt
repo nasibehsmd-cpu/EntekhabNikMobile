@@ -199,6 +199,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** ثبت یک ردیف تازه در «ثبت‌شده‌ها» (آدرس جدید)؛ جای نمایشش با تاریخ‌اش تعیین می‌شود نه انتهای فهرست */
     fun addRegistered(o: Order) = viewModelScope.launch { dao.insertOrders(listOf(o)) }
 
+    /**
+     * ثبت سفارش برای مشتریِ «سفارش‌ها»: همان ردیف از «سفارش‌ها» خارج و در «ثبت‌شده‌ها» ثبت می‌شود
+     * (ردیف جدید در سفارش‌ها ساخته نمی‌شود؛ چیزی حذف نمی‌شود؛ سفارش‌های دیگر همان مشتری دست‌نخورده می‌مانند؛ تکرار آن اثری ندارد).
+     */
+    fun moveToRegistered(srcId: Long, order: Order) = viewModelScope.launch {
+        val f = dao.get(srcId) ?: return@launch
+        if (f.registered) return@launch
+        dao.updateOrder(
+            f.copy(
+                registered = true, cancelled = false, month = order.month, day = order.day,
+                customer = order.customer.ifBlank { f.customer }, address = order.address,
+                amount = order.amount, staff = order.staff, job = order.job, time = order.time,
+                notes = if (order.notes.isBlank()) f.notes else order.notes,
+                followDate = Jal.today().toString(), nextDate = "", status = order.status
+            )
+        )
+    }
+
     fun delete(o: Order) = viewModelScope.launch { dao.deleteOrder(o.id) }
     fun handleReply(r: Reply) = viewModelScope.launch { dao.handleReply(r.id) }
 
