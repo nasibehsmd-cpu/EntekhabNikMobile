@@ -30,12 +30,25 @@ class DayBeforeWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, 
             it.registered && Jal.base(it.month, it.day)?.key == tomorrow.key &&
                 smsNumber(it).isNotEmpty() && "${it.id}|${tomorrow.key}" !in sent
         }
-        if (todo.isEmpty()) return Result.success()
+        val staffTargets = listOf("جواد بذری" to "09388212741", "پاشایی" to "09383287903")
+        val registeredTomorrow = dao.ordersNow().filter {
+            it.registered && Jal.base(it.month, it.day)?.key == tomorrow.key
+        }
+        val staffTodo = registeredTomorrow.flatMap { order ->
+            staffTargets.filter { (name, _) ->
+                order.staff.contains(name, ignoreCase = true)
+            }.map { (name, phone) ->
+                Triple(order, name, phone)
+            }
+        }.filter { (order, name, _) -> "staff|${order.id}|${tomorrow.key}|$name" !in sent }
+
+        if (todo.isEmpty() && staffTodo.isEmpty()) return Result.success()
         val gap = sp.getInt("delay", 30).coerceAtLeast(5) * 1000L
         val sm = if (Build.VERSION.SDK_INT >= 31) c.getSystemService(SmsManager::class.java)
         else @Suppress("DEPRECATION") SmsManager.getDefault()
         val start = System.currentTimeMillis()
-        for ((i, o) in todo.withIndex()) {
+        var sentCount = 0
+        for (o in todo) {
             if (System.currentTimeMillis() - start > 7 * 60_000L) break
             try {
                 sm.sendMultipartTextMessage(smsNumber(o), null, sm.divideMessage(dayMsg(tpl, o)), null, null)
@@ -46,7 +59,24 @@ class DayBeforeWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, 
             } catch (e: Exception) {
                 // در اجرای بعدی (یک ساعت بعد) دوباره تلاش می‌شود
             }
-            if (i < todo.size - 1) delay(gap)
+            sentCount++
+            if (sentCount < todo.size + staffTodo.size) delay(gap)
+        }
+        for ((order, name, phone) in staffTodo) {
+            if (System.currentTimeMillis() - start > 7 * 60_000L) break
+            val key = "staff|${order.id}|${tomorrow.key}|$name"
+            val staffMsg = "یادآوری کار فردا\nمشتری: ${order.customer}\nآدرس: ${order.address}\nتاریخ: ${order.day} ${order.month}\nساعت: ${order.time.ifBlank { "اعلام نشده" }}\nشرکت انتخاب نیک"
+            try {
+                sm.sendMultipartTextMessage(phone, null, sm.divideMessage(staffMsg), null, null)
+                sent.add(key)
+                sp.edit().putStringSet("daySent", HashSet(sent)).apply()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // در اجرای بعدی (یک ساعت بعد) دوباره تلاش می‌شود
+            }
+            sentCount++
+            if (sentCount < todo.size + staffTodo.size) delay(gap)
         }
         return Result.success()
     }

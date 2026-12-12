@@ -66,7 +66,6 @@ fun OrdersScreen(vm: AppViewModel, registered: Boolean, onOpen: (Long) -> Unit) 
     var editing by remember { mutableStateOf<Pair<Long, Int>?>(null) }
     var showNew by remember { mutableStateOf(false) }
     var showNewCustomer by remember { mutableStateOf(false) }
-    var showCustomerChooser by remember { mutableStateOf(false) }
     var selectedCustomer by remember { mutableStateOf<Order?>(null) }
     var customerAction by remember { mutableStateOf<Order?>(null) }
     // ترتیب: ۱) ماه/پرسنل ۲) جست‌وجو در همهٔ ستون‌ها ۳) فیلتر ستون‌ها ۴) مرتب‌سازی؛ هر مرحله مستقل از بقیه است
@@ -81,7 +80,6 @@ fun OrdersScreen(vm: AppViewModel, registered: Boolean, onOpen: (Long) -> Unit) 
     Column(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (!registered) {
             Button(onClick = { showNewCustomer = true }, modifier = Modifier.fillMaxWidth()) { Text("➕ ثبت مشتری جدید") }
-            OutlinedButton(onClick = { showCustomerChooser = true }, modifier = Modifier.fillMaxWidth()) { Text("🧾 ثبت سفارش برای مشتری موجود") }
             Button(
                 onClick = {
                     val t = clip.getText()?.text.orEmpty()
@@ -111,21 +109,26 @@ fun OrdersScreen(vm: AppViewModel, registered: Boolean, onOpen: (Long) -> Unit) 
                 modifier = Modifier.weight(1f)
             ) { Text("با عنوان ستون‌ها", fontSize = 13.sp) }
         }
-        if (list.isNotEmpty()) OutlinedButton(onClick = { confirmDel = true }, modifier = Modifier.fillMaxWidth()) {
+        if (!registered && list.isNotEmpty()) OutlinedButton(onClick = { confirmDel = true }, modifier = Modifier.fillMaxWidth()) {
             Text("🗑 حذف ردیف‌های نمایش‌داده‌شده (${list.size})", fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Dropdown("همهٔ ماه‌ها", month, listOf("") + months, { month = it }, Modifier.weight(1f))
-            Dropdown("همهٔ پرسنل", staff, listOf("") + staffs, { staff = it }, Modifier.weight(1f))
+        OutlinedButton(onClick = { fl.showFilters = !fl.showFilters }, modifier = Modifier.fillMaxWidth()) {
+            Text(if (fl.showFilters) "🔼 پنهان کردن فیلترها" else "🔽 نمایش فیلترها")
         }
-        CField(value = q, onValueChange = { q = it }, label = { Text("جست‌وجو") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        if (fl.showFilters) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Dropdown("همهٔ ماه‌ها", month, listOf("") + months, { month = it }, Modifier.weight(1f))
+                Dropdown("همهٔ پرسنل", staff, listOf("") + staffs, { staff = it }, Modifier.weight(1f))
+            }
+            CField(value = q, onValueChange = { q = it }, label = { Text("جست‌وجو") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        }
         if (orders.isEmpty()) {
             Text(if (registered) "هنوز سفارشی ثبت نشده. وقتی مشتری سفارش بدهد اینجا دیده می‌شود." else "هنوز چیزی نیست. جدول اکسل را Copy کن و دکمهٔ بالا را بزن.")
         }
         if (fl.cols.isNotEmpty()) TextButton(onClick = { fl.cols.clear() }) { Text("✕ پاک کردن فیلتر ستون‌ها (${fl.cols.size})") }
         Box(Modifier.weight(1f).fillMaxWidth().horizontalScroll(hs)) {
             Column(Modifier.fillMaxHeight()) {
-                FilterHeader(
+                if (fl.showFilters) FilterHeader(
                     cols, lead = 40,
                     options = { i -> orders.map { cellText(it, registered, i) }.distinct().sorted().take(300) },
                     active = fl.cols,
@@ -136,13 +139,16 @@ fun OrdersScreen(vm: AppViewModel, registered: Boolean, onOpen: (Long) -> Unit) 
                     onPick = { i, v ->
                         if (v == null) { fl.cols.remove(i) } else { fl.cols[i] = v }
                     }
-                )
+                ) else HeaderRow(listOf("" to 40) + cols)
                 LazyColumn(Modifier.weight(1f)) {
                     items(list, key = { it.id }) { o ->
                         Column {
                             Row {
                                 Text(
-                                    "📂", modifier = Modifier.width(40.dp).clickable { onOpen(o.id) }.padding(vertical = 5.dp),
+                                    if (registered) "🗑" else "📂",
+                                    modifier = Modifier.width(40.dp).clickable {
+                                        if (registered) { vm.unregister(o); toast(ctx, "سفارش به «سفارش‌ها» برگشت") } else onOpen(o.id)
+                                    }.padding(vertical = 5.dp),
                                     textAlign = TextAlign.Center, fontSize = 14.sp
                                 )
                                 cols.forEachIndexed { i, c ->
@@ -207,12 +213,6 @@ fun OrdersScreen(vm: AppViewModel, registered: Boolean, onOpen: (Long) -> Unit) 
         vm.addCustomer(o); showNewCustomer = false; toast(ctx, "مشتری جدید در سفارش‌ها ثبت شد")
     }
 
-    if (showCustomerChooser) ExistingCustomerChooserDialog(
-        customers = all,
-        onDismiss = { showCustomerChooser = false },
-        onSelect = { selectedCustomer = it; showCustomerChooser = false }
-    )
-
     customerAction?.let { customer ->
         AlertDialog(
             onDismissRequest = { customerAction = null },
@@ -224,7 +224,6 @@ fun OrdersScreen(vm: AppViewModel, registered: Boolean, onOpen: (Long) -> Unit) 
             dismissButton = {
                 Row {
                     TextButton(onClick = { editing = Pair(customer.id, 2); customerAction = null }) { Text("ویرایش نام") }
-                    // حذف مستقیم و دائمی فقط همین ردیف (بدون پنجرهٔ تأیید)؛ سفارش‌های دیگر همین مشتری دست‌نخورده می‌مانند
                     TextButton(onClick = { vm.delete(customer); customerAction = null }) { Text("🗑") }
                 }
             }
@@ -236,8 +235,6 @@ fun OrdersScreen(vm: AppViewModel, registered: Boolean, onOpen: (Long) -> Unit) 
             customer = customer,
             onDismiss = { selectedCustomer = null },
             onSave = { order ->
-                // ردیف «سفارش‌ها»ی همین مشتری به «ثبت‌شده‌ها» منتقل می‌شود (همان ردیف، نه ردیف جدید در سفارش‌ها).
-                // اگر مشتری ردیفی در «سفارش‌ها» ندارد (مثلاً فقط ثبت‌شده است)، یک ردیف تازه در «ثبت‌شده‌ها» ساخته می‌شود.
                 val lead = if (!customer.registered) customer else all.firstOrNull { !it.registered && sameCustomer(it, customer) }
                 if (lead != null) vm.moveToRegistered(lead.id, order) else vm.addRegistered(order.copy(registered = true))
                 selectedCustomer = null

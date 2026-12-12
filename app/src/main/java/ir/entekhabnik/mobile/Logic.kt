@@ -19,6 +19,7 @@ data class RegData(
 data class Cand(val o: Order, val base: JDate, val due: JDate, val prio: Boolean, val hint: String, val late: Boolean)
 
 class OFlt {
+    var showFilters by mutableStateOf(false)
     var month by mutableStateOf("")
     var staff by mutableStateOf("")
     var q by mutableStateOf("")

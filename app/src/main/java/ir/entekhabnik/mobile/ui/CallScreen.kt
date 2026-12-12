@@ -107,7 +107,7 @@ fun CallScreen(vm: AppViewModel) {
             item {
                 Box(Modifier.horizontalScroll(hs)) {
                     if (f.showFilters) FilterHeader(
-                        CALL_COLS, lead = 0,
+                        CALL_COLS, lead = 48,
                         options = { i -> rows0.map { callText(it, i) }.distinct().sorted().take(300) },
                         active = f.colFilters, sortCol = f.sortCol, sortAsc = f.sortAsc,
                         onSort = { i, asc ->
@@ -116,8 +116,8 @@ fun CallScreen(vm: AppViewModel) {
                         onPick = { i, v ->
                             if (v == null) { f.colFilters.remove(i) } else { f.colFilters[i] = v }
                         },
-                        disabled = setOf(0)
-                    ) else HeaderRow(CALL_COLS)
+                        disabled = emptySet()
+                    ) else HeaderRow(listOf("" to 48) + CALL_COLS)
                 }
             }
             items(rows, key = { it.o.id }) { c ->
@@ -126,8 +126,9 @@ fun CallScreen(vm: AppViewModel) {
                     Box(Modifier.width(48.dp)) {
                         Checkbox(checked = sel[c.o.id] == true, enabled = p.isNotEmpty(), onCheckedChange = { if (it) sel[c.o.id] = true else sel.remove(c.o.id) })
                     }
-                    Cell(if (c.prio) "⭐" else "", 40); Cell(monthLabel(c.o), 110); Cell(c.o.day, 60); Cell(c.o.customer, 120); Cell(c.o.staff, 130)
-                    Cell(if (p.isEmpty()) "⚠️ ناقص" else p, 120); Cell(c.o.job, 90); Cell(c.o.notes, 260); Cell(c.o.followDate, 100)
+                    Cell(monthLabel(c.o), 110); Cell(c.o.day, 60); Cell(c.o.customer, 120); Cell(c.o.address, 220)
+                    Cell(money(c.o.amount), 110); Cell(c.o.landline, 100); Cell(c.o.mobile, 110); Cell(c.o.staff, 130)
+                    Cell(c.o.job, 90); Cell(c.o.notes, 260); Cell(c.o.followDate, 100)
                 }
             }
             item {
@@ -234,17 +235,21 @@ fun CallScreen(vm: AppViewModel) {
     }
 }
 
-private val CALL_COLS = listOf("" to 48, "⭐" to 40, "روز" to 110, "تاریخ" to 60, "مشتری" to 120, "پرسنل معرفی‌شده" to 130, "شماره" to 120, "نوع کار" to 90, "توضیحات" to 260, "تاریخ" to 100)
+private val CALL_COLS = listOf(
+    "روز" to 110, "تاریخ" to 60, "مشتری" to 120, "آدرس" to 220,
+    "مبلغ" to 110, "ثابت" to 100, "موبایل" to 110, "پرسنل معرفی‌شده" to 130,
+    "نوع کار" to 90, "توضیحات" to 260, "تاریخ" to 100
+)
 
 private fun callText(c: Cand, i: Int): String = when (i) {
-    1 -> if (c.prio) "⭐" else ""
-    2 -> monthLabel(c.o); 3 -> c.o.day; 4 -> c.o.customer; 5 -> c.o.staff
-    6 -> callNumber(c.o).ifEmpty { "⚠️ ناقص" }; 7 -> c.o.job; 8 -> c.o.notes.replace("\n", " | "); 9 -> c.o.followDate
+    0 -> monthLabel(c.o); 1 -> c.o.day; 2 -> c.o.customer; 3 -> c.o.address
+    4 -> money(c.o.amount); 5 -> c.o.landline; 6 -> c.o.mobile; 7 -> c.o.staff
+    8 -> c.o.job; 9 -> c.o.notes.replace("\\n", " | "); 10 -> c.o.followDate
     else -> ""
 }
 
 private fun callDate(c: Cand, i: Int): Int? = when (i) {
-    2, 3 -> Jal.base(c.o.month, c.o.day)?.key
-    9 -> Jal.parse(c.o.followDate)?.key
+    0, 1 -> Jal.base(c.o.month, c.o.day)?.key
+    10 -> Jal.parse(c.o.followDate)?.key
     else -> null
 }

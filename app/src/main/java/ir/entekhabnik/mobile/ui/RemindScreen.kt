@@ -40,7 +40,11 @@ fun RemindScreen(vm: AppViewModel) {
     }
 }
 
-private val SMS_COLS = listOf("" to 48, "⭐" to 40, "روز" to 110, "تاریخ" to 60, "مشتری" to 120, "آدرس" to 220, "موبایل" to 120, "نوع کار" to 90, "موعد" to 100, "پیام" to 80, "توضیحات" to 260, "" to 48)
+private val SMS_COLS = listOf(
+    "روز" to 110, "تاریخ" to 60, "مشتری" to 120, "آدرس" to 220, "مبلغ" to 110,
+    "ثابت" to 100, "موبایل" to 110, "پرسنل معرفی‌شده" to 130, "نوع کار" to 90,
+    "توضیحات" to 260, "تاریخ" to 100
+)
 
 @Composable
 fun SendTab(vm: AppViewModel) {
@@ -58,18 +62,16 @@ fun SendTab(vm: AppViewModel) {
     val rows0 = remember(all, f.month, f.job, f.win) { applyFilter(all, f) }
     val smsText: (Cand, Int) -> String = { c, i ->
         when (i) {
-            1 -> if (c.prio) "⭐" else ""
-            2 -> monthLabel(c.o); 3 -> c.o.day; 4 -> c.o.customer; 5 -> c.o.address
-            6 -> smsNumber(c.o).ifEmpty { "⚠️ ناقص" }; 7 -> c.o.job; 8 -> c.due.toString()
-            9 -> if (set.useCustom && set.customMsg.isNotBlank()) "دلخواه" else if (c.late) "مدت‌هاست" else "یادآوری"
-            10 -> c.o.notes.replace("\n", " | ")
+            0 -> monthLabel(c.o); 1 -> c.o.day; 2 -> c.o.customer; 3 -> c.o.address
+            4 -> money(c.o.amount); 5 -> c.o.landline; 6 -> c.o.mobile; 7 -> c.o.staff
+            8 -> c.o.job; 9 -> c.o.notes.replace("\\n", " | "); 10 -> c.o.followDate
             else -> ""
         }
     }
     val smsDate: (Cand, Int) -> Int? = { c, i ->
         when (i) {
-            2, 3 -> Jal.base(c.o.month, c.o.day)?.key
-            8 -> c.due.key
+            0, 1 -> Jal.base(c.o.month, c.o.day)?.key
+            10 -> Jal.parse(c.o.followDate)?.key
             else -> null
         }
     }
@@ -170,7 +172,7 @@ fun SendTab(vm: AppViewModel) {
         item {
             Box(Modifier.horizontalScroll(hs)) {
                 if (f.showFilters) FilterHeader(
-                    SMS_COLS, lead = 0,
+                    SMS_COLS, lead = 48,
                     options = { i -> rows0.map { smsText(it, i) }.distinct().sorted().take(300) },
                     active = f.colFilters, sortCol = f.sortCol, sortAsc = f.sortAsc,
                     onSort = { i, asc ->
@@ -179,8 +181,8 @@ fun SendTab(vm: AppViewModel) {
                     onPick = { i, v ->
                         if (v == null) { f.colFilters.remove(i) } else { f.colFilters[i] = v }
                     },
-                    disabled = setOf(0, 11)
-                ) else HeaderRow(SMS_COLS)
+                    disabled = emptySet()
+                ) else HeaderRow(listOf("" to 48) + SMS_COLS)
             }
         }
         items(rows, key = { it.o.id }) { c ->
@@ -189,9 +191,9 @@ fun SendTab(vm: AppViewModel) {
                 Box(Modifier.width(48.dp)) {
                     Checkbox(checked = sel[c.o.id] == true, enabled = p.isNotEmpty(), onCheckedChange = { if (it) sel[c.o.id] = true else sel.remove(c.o.id) })
                 }
-                Cell(if (c.prio) "⭐" else "", 40); Cell(monthLabel(c.o), 110); Cell(c.o.day, 60); Cell(c.o.customer, 120); Cell(c.o.address, 220)
-                Cell(if (p.isEmpty()) "⚠️ ناقص" else p, 120); Cell(c.o.job, 90); Cell(c.due.toString(), 100)
-                Cell(if (set.useCustom && set.customMsg.isNotBlank()) "دلخواه" else if (c.late) "مدت‌هاست" else "یادآوری", 80); Cell(c.o.notes, 260)
+                Cell(monthLabel(c.o), 110); Cell(c.o.day, 60); Cell(c.o.customer, 120); Cell(c.o.address, 220)
+                Cell(money(c.o.amount), 110); Cell(c.o.landline, 100); Cell(c.o.mobile.ifBlank { "⚠️ ناقص" }, 110)
+                Cell(c.o.staff, 130); Cell(c.o.job, 90); Cell(c.o.notes, 260); Cell(c.o.followDate, 100)
                 TextButton(
                     onClick = {
                         if (p.isEmpty()) toast(ctx, "شمارهٔ موبایل ناقص است")
@@ -333,9 +335,9 @@ fun RegSendTab(vm: AppViewModel) {
                             checked = set.dayOn,
                             onCheckedChange = { on -> if (on) permAuto.launch(Manifest.permission.SEND_SMS) else vm.setDayBefore(false) }
                         )
-                        Text("ارسال خودکار یک روز قبل از نظافت (فقط برای ثبت‌شده‌ها)")
+                        Text("ارسال خودکار یک روز قبل از نظافت به مشتری و پرسنل معرفی‌شده (فقط ثبت‌شده‌ها)")
                     }
-                    Text("هر روز بعد از ساعت زیر، برای سفارش‌های ثبت‌شدهٔ فردا پیام فرستاده می‌شود؛ هر سفارش یک بار. حتی اگر برنامه بسته باشد کار می‌کند ولی ممکن است چند دقیقه تأخیر داشته باشد.", fontSize = 12.sp)
+                    Text("هر روز بعد از ساعت زیر، برای سفارش‌های ثبت‌شدهٔ فردا به مشتری و پرسنل معرفی‌شده پیام جداگانه فرستاده می‌شود؛ هر مقصد برای هر سفارش یک بار. حتی اگر برنامه بسته باشد کار می‌کند ولی ممکن است چند دقیقه تأخیر داشته باشد.", fontSize = 12.sp)
                     CField(
                         value = timeText,
                         onValueChange = {
@@ -362,7 +364,7 @@ fun RegSendTab(vm: AppViewModel) {
             }
         }
         item { Text("انتخاب‌شده: ${chosen.size} از ${rows.size} (✓ یعنی پیام این روز قبلاً رفته؛ ⚠️ شمارهٔ موبایل ناقص)", fontSize = 12.sp) }
-        item { Box(Modifier.horizontalScroll(hs)) { HeaderRow(listOf("" to 48, "روز" to 80, "تاریخ" to 120, "مشتری" to 120, "آدرس" to 220, "موبایل" to 120, "نوع کار" to 90, "تایم" to 80, "ارسال" to 60)) } }
+        item { Box(Modifier.horizontalScroll(hs)) { HeaderRow(listOf("" to 48) + SMS_COLS) } }
         items(rows, key = { it.first.id }) { p ->
             val o = p.first
             val d = p.second
@@ -371,9 +373,9 @@ fun RegSendTab(vm: AppViewModel) {
                 Box(Modifier.width(48.dp)) {
                     Checkbox(checked = sel[o.id] == true, enabled = n.isNotEmpty(), onCheckedChange = { if (it) sel[o.id] = true else sel.remove(o.id) })
                 }
-                Cell(Jal.weekday(d), 80); Cell("${o.day} ${o.month}", 120); Cell(o.customer, 120); Cell(o.address, 220)
-                Cell(if (n.isEmpty()) "⚠️ ناقص" else n, 120); Cell(o.job, 90); Cell(o.time, 80)
-                Cell(if ("${o.id}|${d.key}" in sentSet) "✓" else "", 60)
+                Cell(o.month, 110); Cell(o.day, 60); Cell(o.customer, 120); Cell(o.address, 220)
+                Cell(money(o.amount), 110); Cell(o.landline, 100); Cell(o.mobile.ifBlank { "⚠️ ناقص" }, 110)
+                Cell(o.staff, 130); Cell(o.job, 90); Cell(o.notes, 260); Cell(o.followDate, 100)
             }
         }
         item {
