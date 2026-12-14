@@ -42,7 +42,7 @@ fun App(vm: AppViewModel = viewModel()) {
     val bak = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { u -> if (u != null) vm.backup(u) { toast(ctx, it) } }
     val res = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u -> if (u != null) vm.restore(u) { toast(ctx, it) } }
 
-    val tabs = listOf("📋" to "سفارش‌ها", "✅" to "ثبت‌شده‌ها", "📞" to "تماس", "✉️" to "یادآور", "📅" to "تقویم")
+    val tabs = listOf("📋" to "سفارش‌ها", "✅" to "ثبت‌شده‌ها", "👷" to "پرسنل", "📞" to "تماس", "✉️" to "یادآور", "📅" to "تقویم")
     Scaffold(
         topBar = {
             TopAppBar(
@@ -76,8 +76,9 @@ fun App(vm: AppViewModel = viewModel()) {
             } else when (tab) {
                 0 -> OrdersScreen(vm, false) { detail = it }
                 1 -> OrdersScreen(vm, true) { detail = it }
-                2 -> CallScreen(vm)
-                3 -> RemindScreen(vm)
+                2 -> StaffScreen(vm)
+                3 -> CallScreen(vm)
+                4 -> RemindScreen(vm)
                 else -> CalScreen(vm) { detail = it }
             }
         }

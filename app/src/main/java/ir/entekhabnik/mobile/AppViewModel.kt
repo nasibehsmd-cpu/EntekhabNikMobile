@@ -43,6 +43,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val dao = AppDb.get(ctx).dao()
     val orders = dao.orders().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val replies = dao.replies().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val staffMembers = dao.staff().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val set = Settings(ctx)
 
     // پیام‌های «ثبت‌شده‌ها»
@@ -93,7 +94,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** تغییر دلخواه یک سفارش (کد پیگیری، حساب، دریافت شد، تایم) */
     fun update(id: Long, f: (Order) -> Order) = viewModelScope.launch {
         val o = dao.get(id) ?: return@launch
-        dao.updateOrder(f(o))
+        val changed = f(o)
+        dao.updateOrder(if (changed.staff != o.staff || changed.month != o.month || changed.day != o.day) changed.copy(staffSmsSent = false) else changed)
     }
 
     fun setStatus(id: Long, status: String) = viewModelScope.launch {
@@ -152,6 +154,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun deleteMany(ids: List<Long>) = viewModelScope.launch { ids.forEach { dao.deleteOrder(it) } }
+    fun saveStaff(name: String, phone: String, oldName: String? = null) = viewModelScope.launch {
+        val n = name.trim(); val p = normPhone(phone)
+        if (n.isNotBlank() && p.matches(Regex("^09\\d{9}$"))) {
+            if (oldName != null && oldName != n) dao.deleteStaff(oldName)
+            dao.saveStaff(Staff(n, p))
+        }
+    }
+    fun deleteStaff(name: String) = viewModelScope.launch { dao.deleteStaff(name) }
+    fun clearRegistered() = viewModelScope.launch { dao.clearRegisteredOrders() }
 
     /** اگر متنی داده شود جایگزین توضیحات قبلی می‌شود؛ ستون «تاریخ» آخر هم تاریخ شمسی امروز می‌شود */
     fun addNote(o: Order, text: String, status: String? = null, next: String? = null) = viewModelScope.launch {
@@ -169,7 +180,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val f = dao.get(o.id) ?: return@launch
         dao.updateOrder(
             f.copy(
-                registered = true, cancelled = false, month = "${MONTHS[r.date.m - 1]} ${r.date.y}", day = r.date.d.toString(),
+                registered = true, cancelled = false, staffSmsSent = false, month = "${MONTHS[r.date.m - 1]} ${r.date.y}", day = r.date.d.toString(),
                 customer = r.customer.ifBlank { f.customer }, address = r.address,
                 amount = r.amount, staff = r.staff, job = r.job, time = r.time, account = if (r.account != 0L) r.account else f.account, followDate = Jal.today().toString(),
                 nextDate = "", status = "باقی بماند",
@@ -208,7 +219,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (f.registered) return@launch
         dao.updateOrder(
             f.copy(
-                registered = true, cancelled = false, month = order.month, day = order.day,
+                registered = true, cancelled = false, staffSmsSent = false, month = order.month, day = order.day,
                 customer = order.customer.ifBlank { f.customer }, address = order.address,
                 amount = order.amount, staff = order.staff, job = order.job, time = order.time,
                 notes = if (order.notes.isBlank()) f.notes else order.notes,

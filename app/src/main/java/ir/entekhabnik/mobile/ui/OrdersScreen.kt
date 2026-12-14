@@ -56,6 +56,7 @@ fun OrdersScreen(vm: AppViewModel, registered: Boolean, onOpen: (Long) -> Unit) 
     var pending by remember { mutableStateOf<String?>(null) }
     var monthText by remember { mutableStateOf("${MONTHS[tdy.m - 1]} ${tdy.y}") }
     var confirmDel by remember { mutableStateOf(false) }
+    var confirmWipeRegistered by remember { mutableStateOf(false) }
     var month by fl::month
     var staff by fl::staff
     var q by fl::q
@@ -90,6 +91,7 @@ fun OrdersScreen(vm: AppViewModel, registered: Boolean, onOpen: (Long) -> Unit) 
             ) { Text("📋 چسباندن از اکسل") }
         }
         if (registered) {
+            OutlinedButton(onClick = { confirmWipeRegistered = true }, modifier = Modifier.fillMaxWidth()) { Text("🗑 پاک کردن همهٔ ثبت‌شده‌ها", color = MaterialTheme.colorScheme.error) }
             OutlinedButton(onClick = { showNew = true }, modifier = Modifier.fillMaxWidth()) { Text("➕ ثبت ردیف جدید (آدرس جدید)") }
             Button(
                 onClick = {
@@ -145,7 +147,7 @@ fun OrdersScreen(vm: AppViewModel, registered: Boolean, onOpen: (Long) -> Unit) 
                         Column {
                             Row {
                                 Text(
-                                    if (registered) "🗑" else "📂",
+                                    if (registered && o.staffSmsSent) "☑️🗑" else if (registered) "🗑" else "📂",
                                     modifier = Modifier.width(40.dp).clickable {
                                         if (registered) { vm.unregister(o); toast(ctx, "سفارش به «سفارش‌ها» برگشت") } else onOpen(o.id)
                                     }.padding(vertical = 5.dp),
@@ -190,6 +192,13 @@ fun OrdersScreen(vm: AppViewModel, registered: Boolean, onOpen: (Long) -> Unit) 
             dismissButton = { TextButton(onClick = { pending = null }) { Text("انصراف") } }
         )
     }
+    if (confirmWipeRegistered) AlertDialog(
+        onDismissRequest = { confirmWipeRegistered = false },
+        title = { Text("همهٔ ثبت‌شده‌ها پاک شوند؟") },
+        text = { Text("تمام سفارش‌های این صفحه برای همیشه حذف می‌شوند و به بخش سفارش‌ها برنمی‌گردند. این کار قابل بازگشت نیست؛ ابتدا پشتیبان بگیر.") },
+        confirmButton = { TextButton(onClick = { vm.clearRegistered(); confirmWipeRegistered = false }) { Text("بله، همه پاک شوند", color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton(onClick = { confirmWipeRegistered = false }) { Text("انصراف") } }
+    )
     if (confirmDel) AlertDialog(
         onDismissRequest = { confirmDel = false },
         title = { Text("${list.size} ردیف حذف شود؟") },

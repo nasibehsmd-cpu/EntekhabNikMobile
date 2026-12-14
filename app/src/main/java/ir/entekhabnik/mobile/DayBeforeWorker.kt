@@ -30,17 +30,15 @@ class DayBeforeWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, 
             it.registered && Jal.base(it.month, it.day)?.key == tomorrow.key &&
                 smsNumber(it).isNotEmpty() && "${it.id}|${tomorrow.key}" !in sent
         }
-        val staffTargets = listOf("جواد بذری" to "09388212741", "پاشایی" to "09383287903")
+        val staffTargets = dao.staffNow()
         val registeredTomorrow = dao.ordersNow().filter {
-            it.registered && Jal.base(it.month, it.day)?.key == tomorrow.key
+            it.registered && Jal.base(it.month, it.day)?.key == tomorrow.key && !it.staffSmsSent
         }
         val staffTodo = registeredTomorrow.flatMap { order ->
-            staffTargets.filter { (name, _) ->
-                order.staff.contains(name, ignoreCase = true)
-            }.map { (name, phone) ->
-                Triple(order, name, phone)
-            }
-        }.filter { (order, name, _) -> "staff|${order.id}|${tomorrow.key}|$name" !in sent }
+            staffTargets.filter { person ->
+                order.staff.contains(person.name, ignoreCase = true) && normPhone(person.phone).matches(Regex("^09\\d{9}$"))
+            }.map { person -> Triple(order, person.name, normPhone(person.phone)) }
+        }
 
         if (todo.isEmpty() && staffTodo.isEmpty()) return Result.success()
         val gap = sp.getInt("delay", 30).coerceAtLeast(5) * 1000L
@@ -65,9 +63,15 @@ class DayBeforeWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, 
         for ((order, name, phone) in staffTodo) {
             if (System.currentTimeMillis() - start > 7 * 60_000L) break
             val key = "staff|${order.id}|${tomorrow.key}|$name"
-            val staffMsg = "یادآوری کار فردا\nمشتری: ${order.customer}\nآدرس: ${order.address}\nتاریخ: ${order.day} ${order.month}\nساعت: ${order.time.ifBlank { "اعلام نشده" }}\nشرکت انتخاب نیک"
+            val date = Jal.base(order.month, order.day)
+            val weekday = date?.let { Jal.weekday(it) }.orEmpty()
+            // متن مشابه ردیف ثبت‌شده‌ها؛ توضیحات و تاریخ پیگیری حذف شده‌اند.
+            val staffMsg = listOf(order.code, weekday, order.day, order.customer, order.address,
+                order.amount.toString(), order.landline, order.mobile, order.staff, order.job,
+                order.time, order.account.toString(), order.received).joinToString("\t")
             try {
                 sm.sendMultipartTextMessage(phone, null, sm.divideMessage(staffMsg), null, null)
+                dao.updateOrder(order.copy(staffSmsSent = true))
                 sent.add(key)
                 sp.edit().putStringSet("daySent", HashSet(sent)).apply()
             } catch (e: CancellationException) {

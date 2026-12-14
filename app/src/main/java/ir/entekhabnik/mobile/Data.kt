@@ -27,7 +27,14 @@ data class Order(
     @ColumnInfo(defaultValue = "''") val code: String = "",     // کد پیگیری (خالی؛ در صورت نیاز دستی پر می‌شود)
     @ColumnInfo(defaultValue = "0") val account: Long = 0,      // حساب
     @ColumnInfo(defaultValue = "''") val received: String = "", // دریافت شد
-    @ColumnInfo(defaultValue = "0") val cancelled: Boolean = false // لغو‌شده؛ در «سفارش‌ها» به‌صورت «آذر کنسل» نمایش داده می‌شود
+    @ColumnInfo(defaultValue = "0") val cancelled: Boolean = false, // لغو‌شده؛ در «سفارش‌ها» به‌صورت «آذر کنسل» نمایش داده می‌شود
+    @ColumnInfo(defaultValue = "0") val staffSmsSent: Boolean = false // پیامک پرسنل ارسال شده
+)
+
+@Entity(tableName = "staff")
+data class Staff(
+    @PrimaryKey val name: String,
+    val phone: String
 )
 
 @Entity(tableName = "replies")
@@ -52,12 +59,17 @@ interface AppDao {
     @Query("UPDATE orders SET registered = 0, cancelled = 1, followDate = :today, nextDate = '' WHERE id = :id AND registered = 1")
     suspend fun cancelRegistered(id: Long, today: String): Int
     @Query("DELETE FROM orders") suspend fun clearOrders()
+    @Query("DELETE FROM orders WHERE registered = 1") suspend fun clearRegisteredOrders()
+    @Query("SELECT * FROM staff ORDER BY name") fun staff(): Flow<List<Staff>>
+    @Query("SELECT * FROM staff") suspend fun staffNow(): List<Staff>
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveStaff(s: Staff)
+    @Query("DELETE FROM staff WHERE name = :name") suspend fun deleteStaff(name: String)
     @Query("SELECT * FROM replies ORDER BY time DESC") fun replies(): Flow<List<Reply>>
     @Insert suspend fun insertReply(r: Reply)
     @Query("UPDATE replies SET handled = 1 WHERE id = :id") suspend fun handleReply(id: Long)
 }
 
-@Database(entities = [Order::class, Reply::class], version = 4, exportSchema = false)
+@Database(entities = [Order::class, Reply::class, Staff::class], version = 5, exportSchema = false)
 abstract class AppDb : RoomDatabase() {
     abstract fun dao(): AppDao
 
@@ -78,6 +90,11 @@ abstract class AppDb : RoomDatabase() {
                 }, object : Migration(3, 4) {
                     override fun migrate(db: SupportSQLiteDatabase) {
                         db.execSQL("ALTER TABLE orders ADD COLUMN cancelled INTEGER NOT NULL DEFAULT 0")
+                    }
+                }, object : Migration(4, 5) {
+                    override fun migrate(db: SupportSQLiteDatabase) {
+                        db.execSQL("ALTER TABLE orders ADD COLUMN staffSmsSent INTEGER NOT NULL DEFAULT 0")
+                        db.execSQL("CREATE TABLE IF NOT EXISTS staff (name TEXT NOT NULL PRIMARY KEY, phone TEXT NOT NULL)")
                     }
                 })
                 .build().also { inst = it }
