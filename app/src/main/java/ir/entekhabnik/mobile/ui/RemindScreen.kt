@@ -42,8 +42,7 @@ fun RemindScreen(vm: AppViewModel) {
 
 private val SMS_COLS = listOf(
     "روز" to 110, "تاریخ" to 60, "مشتری" to 120, "آدرس" to 220, "مبلغ" to 110,
-    "ثابت" to 100, "موبایل" to 110, "پرسنل معرفی‌شده" to 130, "نوع کار" to 90,
-    "توضیحات" to 260, "تاریخ" to 100
+    "ثابت" to 100, "موبایل" to 110, "پرسنل معرفی‌شده" to 130, "نوع کار" to 90
 )
 
 @Composable
@@ -64,14 +63,13 @@ fun SendTab(vm: AppViewModel) {
         when (i) {
             0 -> monthLabel(c.o); 1 -> c.o.day; 2 -> c.o.customer; 3 -> c.o.address
             4 -> money(c.o.amount); 5 -> c.o.landline; 6 -> c.o.mobile; 7 -> c.o.staff
-            8 -> c.o.job; 9 -> c.o.notes.replace("\\n", " | "); 10 -> c.o.followDate
+            8 -> c.o.job
             else -> ""
         }
     }
     val smsDate: (Cand, Int) -> Int? = { c, i ->
         when (i) {
             0, 1 -> Jal.base(c.o.month, c.o.day)?.key
-            10 -> Jal.parse(c.o.followDate)?.key
             else -> null
         }
     }
@@ -168,7 +166,7 @@ fun SendTab(vm: AppViewModel) {
                 OutlinedButton(onClick = { sel.clear() }, modifier = Modifier.weight(1f)) { Text("هیچ‌کدام") }
             }
         }
-        item { Text("انتخاب‌شده: $selCount از ${rows.size} (⭐ اولویت از روی توضیحات، ⚠️ شمارهٔ موبایل ناقص)") }
+        item { Text("انتخاب‌شده: $selCount از ${rows.size} (⭐ اولویت‌بندی سفارش‌ها، ⚠️ شمارهٔ موبایل ناقص)") }
         item {
             Box(Modifier.horizontalScroll(hs)) {
                 if (f.showFilters) FilterHeader(
@@ -193,7 +191,7 @@ fun SendTab(vm: AppViewModel) {
                 }
                 Cell(monthLabel(c.o), 110); Cell(c.o.day, 60); Cell(c.o.customer, 120); Cell(c.o.address, 220)
                 Cell(money(c.o.amount), 110); Cell(c.o.landline, 100); Cell(c.o.mobile.ifBlank { "⚠️ ناقص" }, 110)
-                Cell(c.o.staff, 130); Cell(c.o.job, 90); Cell(c.o.notes, 260); Cell(c.o.followDate, 100)
+                Cell(c.o.staff, 130); Cell(c.o.job, 90)
                 TextButton(
                     onClick = {
                         if (p.isEmpty()) toast(ctx, "شمارهٔ موبایل ناقص است")
@@ -257,7 +255,7 @@ fun RepliesTab(vm: AppViewModel) {
     var reg by remember { mutableStateOf<Pair<Reply, Order>?>(null) }
     val list = replies.filter { !it.handled }
     LazyColumn(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (list.isEmpty()) item { Text("پاسخ جدیدی نیست. وقتی مشتری به پیامک جواب بدهد اینجا می‌آید و در «توضیحات» سفارشش هم ثبت می‌شود.") }
+        if (list.isEmpty()) item { Text("پاسخ جدیدی نیست. وقتی مشتری به پیامک جواب بدهد، پاسخ او اینجا نمایش داده می‌شود.") }
         items(list, key = { it.id }) { r ->
             val mine = orders.filter { normPhone(it.mobile) == r.phone }
             val o = mine.filter { !it.registered }.maxByOrNull { it.id } ?: mine.maxByOrNull { it.id }
@@ -269,7 +267,6 @@ fun RepliesTab(vm: AppViewModel) {
                     Text(r.text)
                     if (d != null) Text("روز پیشنهادی: ${Jal.weekday(d)} $d" + if (tm.isNotEmpty()) " — $tm" else "")
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        OutlinedButton(onClick = { if (o != null) vm.addNote(o, r.text); vm.handleReply(r) }) { Text("📝 توضیحات") }
                         Button(onClick = { if (o != null) reg = r to o }) { Text("✅ ثبت سفارش") }
                         TextButton(onClick = { vm.handleReply(r) }) { Text("نادیده") }
                     }
@@ -364,7 +361,7 @@ fun RegSendTab(vm: AppViewModel) {
             }
         }
         item { Text("انتخاب‌شده: ${chosen.size} از ${rows.size} (✓ یعنی پیام این روز قبلاً رفته؛ ⚠️ شمارهٔ موبایل ناقص)", fontSize = 12.sp) }
-        item { Box(Modifier.horizontalScroll(hs)) { HeaderRow(listOf("" to 48) + SMS_COLS) } }
+        item { Box(Modifier.horizontalScroll(hs)) { HeaderRow(listOf("" to 48) + SMS_COLS + listOf("وضعیت" to 55)) } }
         items(rows, key = { it.first.id }) { p ->
             val o = p.first
             val d = p.second
@@ -375,7 +372,8 @@ fun RegSendTab(vm: AppViewModel) {
                 }
                 Cell(o.month, 110); Cell(o.day, 60); Cell(o.customer, 120); Cell(o.address, 220)
                 Cell(money(o.amount), 110); Cell(o.landline, 100); Cell(o.mobile.ifBlank { "⚠️ ناقص" }, 110)
-                Cell(o.staff, 130); Cell(o.job, 90); Cell(o.notes, 260); Cell(o.followDate, 100)
+                Cell(o.staff, 130); Cell(o.job, 90)
+                Text(if ("${o.id}|${d.key}" in sentSet) "✓" else "", modifier = Modifier.width(36.dp))
             }
         }
         item {
