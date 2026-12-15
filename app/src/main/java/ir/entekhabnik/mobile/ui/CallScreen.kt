@@ -45,9 +45,10 @@ fun placeCall(ctx: Context, number: String, h: PhoneAccountHandle?) {
 }
 
 private val RES = listOf(
-    "پاسخ داد" to null, "پاسخ نداد" to null, "شماره اشتباه بود" to "شماره اشتباه",
-    "درخواست تماس مجدد داشت" to null, "سفارش ثبت کرد" to "REG",
-    "فعلاً نیاز به خدمات ندارد" to "نیاز ندارد", "نیاز به پیگیری بیشتر دارد" to null
+    "پاسخ نداد" to null, "شماره اشتباه بود" to "شماره اشتباه",
+    "سفارش ثبت کرد" to "REG",
+    "فعلاً نیاز به خدمات ندارد" to "نیاز ندارد",
+    "تماس خودشان" to null, "تعمیرات" to null, "نماینده عوض شده" to null
 )
 
 @Composable
