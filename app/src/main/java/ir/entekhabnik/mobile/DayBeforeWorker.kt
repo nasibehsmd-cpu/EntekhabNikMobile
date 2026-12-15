@@ -63,12 +63,10 @@ class DayBeforeWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, 
         for ((order, name, phone) in staffTodo) {
             if (System.currentTimeMillis() - start > 7 * 60_000L) break
             val key = "staff|${order.id}|${tomorrow.key}|$name"
-            val date = Jal.base(order.month, order.day)
-            val weekday = date?.let { Jal.weekday(it) }.orEmpty()
-            // متن مشابه ردیف ثبت‌شده‌ها؛ توضیحات و تاریخ پیگیری حذف شده‌اند.
-            val staffMsg = listOf(order.code, weekday, order.day, order.customer, order.address,
-                order.amount.toString(), order.landline, order.mobile, order.staff, order.job,
-                order.time, order.account.toString(), order.received).joinToString("\t")
+            // پیامک پرسنل بدون کد پیگیری، تاریخ، پرسنل معرفی‌شده، توضیحات، حساب و دریافت‌شده
+            val staffMsg = listOf(order.customer, order.address,
+                order.amount.toString(), order.landline, order.mobile, order.job,
+                order.time).joinToString("\t")
             try {
                 sm.sendMultipartTextMessage(phone, null, sm.divideMessage(staffMsg), null, null)
                 dao.updateOrder(order.copy(staffSmsSent = true))

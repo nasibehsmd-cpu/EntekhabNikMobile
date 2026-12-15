@@ -12,8 +12,8 @@ android {
         applicationId = "ir.entekhabnik.mobile"
         minSdk = 26
         targetSdk = 34
-        versionCode = 30
-        versionName = "0.6.2"
+        versionCode = 31
+        versionName = "0.6.3"
     }
     buildTypes { release { isMinifyEnabled = false } }
     compileOptions {

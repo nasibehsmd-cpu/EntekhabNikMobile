@@ -147,8 +147,8 @@ fun RegisterDialog(o: Order, date: String, onDismiss: () -> Unit, time: String =
 
 @Composable
 fun FilterBar(f: Flt, months: List<String>, jobs: List<String>, full: Boolean = true, staffs: List<String> = emptyList()) {
-    val winLabels = listOf("رسیده یا گذشته", "تا ۷ روز", "تا ۳۰ روز", "تا ۹۰ روز", "همه (بدون محدودیت موعد)")
-    val winVals = listOf(0, 7, 30, 90, 36500)
+    val winLabels = listOf("رسیده یا گذشته", "تا ۱۵ روز", "تا ۳۰ روز", "تا ۶۰ روز", "تا ۹۰ روز", "همه (بدون محدودیت موعد)")
+    val winVals = listOf(0, 15, 30, 60, 90, 36500)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
             Dropdown("همهٔ ماه‌ها (بر اساس موعد)", f.month, listOf("") + months, { f.month = it }, Modifier.weight(1f))
