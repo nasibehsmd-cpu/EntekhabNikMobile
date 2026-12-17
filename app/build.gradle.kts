@@ -12,10 +12,23 @@ android {
         applicationId = "ir.entekhabnik.mobile"
         minSdk = 26
         targetSdk = 34
-        versionCode = 31
-        versionName = "0.6.3"
+        versionCode = 35
+        versionName = "0.9.1"
     }
-    buildTypes { release { isMinifyEnabled = false } }
+    // کلید امضا فقط از متغیرهای محیطی (GitHub Secrets) خوانده می‌شود
+    signingConfigs {
+        create("stable") {
+            val ks = System.getenv("ENIK_KEYSTORE_FILE")
+            if (!ks.isNullOrEmpty()) {
+                storeFile = file(ks)
+                storePassword = System.getenv("ENIK_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("ENIK_KEY_ALIAS")
+                keyPassword = System.getenv("ENIK_KEY_PASSWORD")
+            }
+        }
+    }
+    buildTypes { release { isMinifyEnabled = false; signingConfig = signingConfigs.getByName("stable") } }
+    lint { checkReleaseBuilds = false }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

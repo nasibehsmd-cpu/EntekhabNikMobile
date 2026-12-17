@@ -3,8 +3,6 @@ package ir.entekhabnik.mobile
 import android.app.Application
 import android.content.Context
 import android.net.Uri
-import android.os.Build
-import android.telephony.SmsManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -14,15 +12,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.room.withTransaction
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -37,6 +33,11 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 class SendItem(val id: Long, val name: String, val number: String, val text: String, val mark: String = "")
+
+fun smsStatus(s: String) = when (s) {
+    "APPROVAL" -> "منتظر تأیید"; "QUEUED" -> "در صف"; "HELD" -> "متوقف"; "SENDING" -> "در حال ارسال"
+    "SENT" -> "✓ تحویل به اپراتور"; "FAILED" -> "✗ ناموفق"; "UNKNOWN" -> "؟ نامشخص"; else -> "لغو شد"
+}
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val ctx = app.applicationContext
@@ -154,12 +155,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun deleteMany(ids: List<Long>) = viewModelScope.launch { ids.forEach { dao.deleteOrder(it) } }
-    fun saveStaff(name: String, phone: String, oldName: String? = null) = viewModelScope.launch {
-        val n = name.trim(); val p = normPhone(phone)
-        if (n.isNotBlank() && p.matches(Regex("^09\\d{9}$"))) {
-            if (oldName != null && oldName != n) dao.deleteStaff(oldName)
-            dao.saveStaff(Staff(n, p))
-        }
+    fun saveStaff(s: Staff, oldName: String? = null) = viewModelScope.launch {
+        if (oldName != null && oldName != s.name) dao.deleteStaff(oldName)
+        dao.saveStaff(s)
     }
     fun deleteStaff(name: String) = viewModelScope.launch { dao.deleteStaff(name) }
     fun clearRegistered() = viewModelScope.launch { dao.clearRegisteredOrders() }
@@ -200,8 +198,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * removeTwinId: ردیف قدیمیِ همان مشتری در «سفارش‌ها» که کاربر خودش خواسته حذف شود (هرگز خودکار حذف نمی‌شود).
      */
     fun cancelOrder(o: Order, removeTwinId: Long? = null) = viewModelScope.launch {
-        val changed = dao.cancelRegistered(o.id, Jal.today().toString())
-        if (changed > 0 && removeTwinId != null && removeTwinId != o.id) dao.deleteOrder(removeTwinId)
+        val info = Orders.cancel(ctx, o.id)
+        if (info != null && removeTwinId != null && removeTwinId != o.id) dao.deleteOrder(removeTwinId)
     }
 
     /** ثبت مشتری جدید در «سفارش‌ها» (ردیف تازه؛ چیزی جابه‌جا یا حذف نمی‌شود) */
@@ -231,73 +229,97 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun delete(o: Order) = viewModelScope.launch { dao.deleteOrder(o.id) }
     fun handleReply(r: Reply) = viewModelScope.launch { dao.handleReply(r.id) }
 
-    // ---------- ارسال پیامک خودکار ----------
+    // ---------- ارسال پیامک (همه از صف Outbox) ----------
+    val outbox = dao.outbox().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val commands = dao.commands().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val tasks = dao.tasks().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val sendLog = mutableStateListOf<String>()
     var sendRunning by mutableStateOf(false)
     var sendTotal by mutableIntStateOf(0)
     var sendIdx by mutableIntStateOf(0)
-    private var queue = listOf<SendItem>()
-    private var sendJob: Job? = null
-
-    fun startSend(items: List<SendItem>) {
-        queue = items; sendIdx = 0; sendTotal = items.size; sendLog.clear(); runSend()
-    }
-
-    fun resumeSend() { if (!sendRunning && sendIdx < queue.size) runSend() }
-    fun stopSend() { sendJob?.cancel(); sendRunning = false }
-
-    private fun runSend() {
-        sendRunning = true
-        sendJob = viewModelScope.launch {
-            val sm = if (Build.VERSION.SDK_INT >= 31) ctx.getSystemService(SmsManager::class.java)
-            else @Suppress("DEPRECATION") SmsManager.getDefault()
-            while (sendIdx < queue.size) {
-                val s = queue[sendIdx]
-                try {
-                    sm.sendMultipartTextMessage(s.number, null, sm.divideMessage(s.text), null, null)
-                    dao.get(s.id)?.let { f ->
-                        dao.updateOrder(f.copy(followDate = Jal.today().toString()))
-                    }
-                    if (s.mark.isNotEmpty()) set.markSent(s.mark)
-                    sendLog.add("✓ ${s.name}")
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    sendLog.add("✗ ${s.name}: ${e.message}")
-                }
-                sendIdx++
-                if (sendIdx < queue.size) delay(set.delaySec.coerceAtLeast(5) * 1000L)
-            }
-            sendRunning = false
-        }
-    }
-
-    // ---------- زمان‌بندی ارسال (WorkManager؛ حتی با برنامهٔ بسته اجرا می‌شود) ----------
-    private val prefs get() = ctx.getSharedPreferences("enik", Context.MODE_PRIVATE)
+    private var batch = ""
     var schedCount by mutableIntStateOf(0)
     var schedAt by mutableLongStateOf(0L)
 
-    fun refreshSched() {
-        val n = try { JSONArray(prefs.getString("outbox", "[]") ?: "[]").length() } catch (e: Exception) { 0 }
-        schedCount = n
-        schedAt = if (n > 0) prefs.getLong("outboxAt", 0L) else 0L
+    private suspend fun enqueue(items: List<SendItem>, key: String, at: Long) {
+        items.forEachIndexed { i, s ->
+            val g = dao.get(s.id)?.let { orderGuard(it) } ?: ""
+            dao.addSms(Outbox(phone = s.number, name = s.name, text = s.text, kind = "CUSTOMER", dedupe = "$key|$i",
+                orderId = s.id, guard = g, mark = s.mark, sendAt = at))
+        }
+        kickOutbox(ctx)
     }
 
-    fun scheduleSend(items: List<SendItem>, at: Long) {
-        val arr = JSONArray()
-        items.forEach { arr.put(JSONObject().put("id", it.id).put("name", it.name).put("number", it.number).put("text", it.text)) }
-        prefs.edit().putString("outbox", arr.toString()).putLong("outboxAt", at).apply()
-        val req = OneTimeWorkRequestBuilder<SendWorker>()
-            .setInitialDelay((at - System.currentTimeMillis()).coerceAtLeast(0L), TimeUnit.MILLISECONDS).build()
-        WorkManager.getInstance(ctx).enqueueUniqueWork("enik-send", ExistingWorkPolicy.REPLACE, req)
-        refreshSched()
+    private fun watch() = viewModelScope.launch {
+        outbox.collect { all ->
+            val now = System.currentTimeMillis()
+            val later = all.filter { it.status == "QUEUED" && it.sendAt > now && it.dedupe.startsWith("sched") }
+            schedCount = later.size; schedAt = later.minOfOrNull { it.sendAt } ?: 0L
+            if (batch.isEmpty()) return@collect
+            val mine = all.filter { it.dedupe.startsWith("$batch|") }.sortedBy { it.id }
+            sendTotal = mine.size
+            sendIdx = mine.count { it.status !in setOf("QUEUED", "HELD") }
+            sendRunning = mine.any { it.status == "QUEUED" }
+            sendLog.clear()
+            sendLog.addAll(mine.filter { it.status !in setOf("QUEUED", "HELD") }.map { "${smsStatus(it.status)} ${it.name}" })
+        }
     }
 
-    fun cancelSched() {
-        WorkManager.getInstance(ctx).cancelUniqueWork("enik-send")
-        WorkManager.getInstance(ctx).cancelUniqueWork("enik-send-cont")
-        prefs.edit().remove("outbox").remove("outboxAt").apply()
-        refreshSched()
+    fun startSend(items: List<SendItem>) = viewModelScope.launch { batch = uniq("now"); enqueue(items, batch, 0) }
+    fun scheduleSend(items: List<SendItem>, at: Long) = viewModelScope.launch { enqueue(items, uniq("sched"), at) }
+    fun stopSend() = viewModelScope.launch { outbox.value.filter { it.dedupe.startsWith("$batch|") }.forEach { dao.move(it.id, "QUEUED", "HELD") } }
+    fun resumeSend() = viewModelScope.launch {
+        outbox.value.filter { it.dedupe.startsWith("$batch|") }.forEach { dao.move(it.id, "HELD", "QUEUED") }
+        kickOutbox(ctx)
+    }
+    fun refreshSched() {}
+    fun cancelSched() = viewModelScope.launch {
+        outbox.value.filter { it.dedupe.startsWith("sched") }.forEach { dao.move(it.id, "QUEUED", "CANCELLED") }
+    }
+
+    /** تأیید ارسال فقط از داخل برنامه */
+    fun approve(ids: List<Long>) = viewModelScope.launch { ids.forEach { dao.move(it, "APPROVAL", "QUEUED") }; kickOutbox(ctx) }
+    fun reject(ids: List<Long>) = viewModelScope.launch { ids.forEach { dao.move(it, "APPROVAL", "CANCELLED") } }
+    fun retrySms(id: Long) = viewModelScope.launch {
+        dao.move(id, "FAILED", "QUEUED"); dao.move(id, "UNKNOWN", "QUEUED"); kickOutbox(ctx)
+    }
+
+    init {
+        watch(); kickOutbox(ctx)
+        viewModelScope.launch { Ledger.sync(ctx) }
+        WorkManager.getInstance(ctx).enqueueUniquePeriodicWork("enik-ledger", ExistingPeriodicWorkPolicy.KEEP,
+            PeriodicWorkRequestBuilder<LedgerWorker>(6, TimeUnit.HOURS).build())
+    }
+
+    // ---------- دستیار ----------
+    fun runHeld(cmd: Command) = viewModelScope.launch {
+        dao.updateCommand(cmd.copy(status = "NEW", data = "forced")); Commands.process(ctx)
+    }
+
+    fun callStarted(t: CallTask) = viewModelScope.launch { dao.updateTask(t.copy(calledAt = System.currentTimeMillis())) }
+
+    fun callResult(t: CallTask, result: String, answered: Boolean) = viewModelScope.launch {
+        val now = System.currentTimeMillis()
+        dao.updateTask(t.copy(status = if (answered) "DONE" else "FOLLOWUP", result = result, calledAt = if (t.calledAt > 0) t.calledAt else now, doneAt = now))
+    }
+
+    /** نتیجهٔ تماس‌های صف تماس هم در سابقه ثبت می‌شود */
+    fun logCall(o: Order, result: String) = viewModelScope.launch {
+        val now = System.currentTimeMillis()
+        dao.addTask(CallTask(phone = callNumber(o), customer = o.customer, note = "صف تماس", urgent = false,
+            status = if (result == "پاسخ نداد") "FOLLOWUP" else "DONE", result = result, created = now, calledAt = now, doneAt = now))
+    }
+
+    /** تبدیل درخواست تماس به سفارش؛ اگر اطلاعات کافی نباشد متن سؤال برمی‌گردد */
+    fun orderFromCall(t: CallTask, result: String, done: (String) -> Unit) = viewModelScope.launch {
+        val o = dao.ordersNow().filter { normPhone(it.mobile) == t.phone || normPhone(it.landline) == t.phone }.maxByOrNull { it.id }
+        if (o == null) { done("این شماره مشتری ثبت‌شده نیست؛ اول مشتری را ثبت کنید."); return@launch }
+        val out = CommandEngine(ctx).run("register", "ثبت", result, Jal.today(), o.id)
+        if (out.status == "DONE") {
+            dao.updateTask(t.copy(status = "DONE", result = result, doneAt = System.currentTimeMillis()))
+            Commands.report(ctx, out.reply)
+        }
+        done(out.reply)
     }
 
     // ---------- آب‌وهوا (Open-Meteo، بدون کلید) ----------
@@ -410,7 +432,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     .put("staff", o.staff).put("job", o.job).put("notes", o.notes).put("followDate", o.followDate)
                     .put("status", o.status).put("nextDate", o.nextDate).put("registered", o.registered).put("time", o.time).put("code", o.code).put("account", o.account).put("received", o.received).put("cancelled", o.cancelled)
             )
-            ctx.contentResolver.openOutputStream(uri)!!.bufferedWriter().use { it.write(JSONObject().put("orders", arr).toString()) }
+            val root = JSONObject().put("orders", arr)
+            root.put("staff", JSONArray(dao.staffNow().map { JSONObject().put("name", it.name).put("phone", it.phone).put("first", it.firstName).put("last", it.lastName).put("active", it.active).put("remind", it.remind) }))
+            root.put("replies", JSONArray(dao.repliesNow().map { JSONObject().put("phone", it.phone).put("text", it.text).put("time", it.time).put("handled", it.handled) }))
+            root.put("tasks", JSONArray(dao.tasksNow().map { JSONObject().put("phone", it.phone).put("customer", it.customer).put("note", it.note).put("urgent", it.urgent).put("status", it.status).put("result", it.result).put("created", it.created).put("calledAt", it.calledAt).put("doneAt", it.doneAt) }))
+            val ledger = AppDb.get(ctx).ledger()
+            root.put("accounts", JSONArray(ledger.peopleNow().map { JSONObject().put("name", it.name).put("kind", it.kind).put("percent", it.percent) }))
+            root.put("entries", JSONArray(ledger.rowsNow().map { JSONObject().put("person", it.person).put("kind", it.kind).put("date", it.date).put("month", it.month).put("customer", it.customer).put("address", it.address).put("amount", it.amount).put("commission", it.commission).put("percent", it.percent).put("mobile", it.mobile).put("landline", it.landline).put("note", it.note).put("link", it.link).put("imported", it.imported) }))
+            for (file in listOf("enik", "enik-cmd")) {
+                val j = JSONObject()
+                ctx.getSharedPreferences(file, 0).all.forEach { (k, v) ->
+                    if (k != "outbox" && k != "outboxAt") j.put(k, if (v is Set<*>) JSONArray(v.toList()) else v)
+                }
+                root.put("prefs:$file", j)
+            }
+            ctx.contentResolver.openOutputStream(uri)!!.bufferedWriter().use { it.write(root.toString()) }
             "پشتیبان ذخیره شد"
         } catch (e: Exception) { "خطا: ${e.message}" }
         withContext(Dispatchers.Main) { msg(text) }
@@ -419,7 +455,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun restore(uri: Uri, msg: (String) -> Unit) = viewModelScope.launch(Dispatchers.IO) {
         val text = try {
             val s = ctx.contentResolver.openInputStream(uri)!!.bufferedReader().use { it.readText() }
-            val arr = JSONObject(s).getJSONArray("orders")
+            val root = JSONObject(s)
+            val arr = root.getJSONArray("orders")
             val list = (0 until arr.length()).map { i ->
                 val j = arr.getJSONObject(i)
                 Order(
@@ -431,8 +468,43 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     code = j.optString("code"), account = j.optLong("account"), received = j.optString("received"), cancelled = j.optBoolean("cancelled")
                 )
             }
-            dao.clearOrders(); dao.insertOrders(list)
-            "${list.size} سفارش بازیابی شد"
+            fun items(key: String) = root.optJSONArray(key)?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
+            AppDb.get(ctx).withTransaction {
+                dao.clearOrders(); dao.insertOrders(list)
+                items("staff")?.let { l ->
+                    dao.clearStaff()
+                    l.forEach { dao.saveStaff(Staff(it.getString("name"), it.optString("phone"), it.optString("first"), it.optString("last"), it.optBoolean("active", true), it.optBoolean("remind"))) }
+                }
+                val ledger = AppDb.get(ctx).ledger()
+                items("accounts")?.let { l ->
+                    ledger.clearPeople()
+                    l.forEach { ledger.addPerson(Account(it.getString("name"), it.getString("kind"), it.optInt("percent", 25))) }
+                }
+                items("entries")?.let { l ->
+                    ledger.clearRows()
+                    l.forEach { ledger.add(Entry(person = it.getString("person"), kind = it.getString("kind"), date = it.optString("date"), month = it.optString("month"), customer = it.optString("customer"), address = it.optString("address"), amount = it.optLong("amount"), commission = it.optLong("commission"), percent = it.optInt("percent", 25), mobile = it.optString("mobile"), landline = it.optString("landline"), note = it.optString("note"), link = it.optString("link"), imported = it.optBoolean("imported"))) }
+                }
+                items("replies")?.let { l ->
+                    dao.clearReplies()
+                    l.forEach { dao.insertReply(Reply(phone = it.getString("phone"), text = it.getString("text"), time = it.getLong("time"), handled = it.optBoolean("handled"))) }
+                }
+                items("tasks")?.let { l ->
+                    dao.clearTasks()
+                    l.forEach { dao.addTask(CallTask(phone = it.getString("phone"), customer = it.optString("customer"), note = it.optString("note"), urgent = it.optBoolean("urgent"), status = it.optString("status", "OPEN"), result = it.optString("result"), created = it.optLong("created"), calledAt = it.optLong("calledAt"), doneAt = it.optLong("doneAt"))) }
+                }
+            }
+            for (file in listOf("enik", "enik-cmd")) root.optJSONObject("prefs:$file")?.let { j ->
+                val e = ctx.getSharedPreferences(file, 0).edit()
+                for (k in j.keys()) when (val v = j.get(k)) {
+                    is Boolean -> e.putBoolean(k, v)
+                    is Int -> e.putInt(k, v)
+                    is Long -> e.putLong(k, v)
+                    is String -> e.putString(k, v)
+                    is JSONArray -> e.putStringSet(k, (0 until v.length()).map { v.getString(it) }.toSet())
+                }
+                e.apply()
+            }
+            "${list.size} سفارش بازیابی شد؛ برنامه را ببندید و دوباره باز کنید"
         } catch (e: Exception) { "خطا: ${e.message}" }
         withContext(Dispatchers.Main) { msg(text) }
     }

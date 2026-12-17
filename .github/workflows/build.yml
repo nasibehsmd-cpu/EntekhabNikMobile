@@ -17,9 +17,21 @@ jobs:
       - uses: gradle/actions/setup-gradle@v3
         with:
           gradle-version: 8.7
-      - name: Build debug APK
-        run: gradle assembleDebug --no-daemon
+      # بدون Secret مثل قبل APK آزمایشی (debug) ساخته می‌شود؛ با Secret نسخهٔ امضاشدهٔ ثابت
+      - name: Build APK
+        env:
+          KEY_B64: ${{ secrets.ENIK_KEYSTORE_B64 }}
+          ENIK_KEYSTORE_PASSWORD: ${{ secrets.ENIK_KEYSTORE_PASSWORD }}
+          ENIK_KEY_ALIAS: ${{ secrets.ENIK_KEY_ALIAS }}
+          ENIK_KEY_PASSWORD: ${{ secrets.ENIK_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEY_B64" ]; then
+            echo "$KEY_B64" | base64 -d > "$RUNNER_TEMP/enik.jks"
+            ENIK_KEYSTORE_FILE="$RUNNER_TEMP/enik.jks" gradle assembleRelease --no-daemon
+          else
+            gradle assembleDebug --no-daemon
+          fi
       - uses: actions/upload-artifact@v4
         with:
-          name: EntekhabNik-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          name: EntekhabNik-apk
+          path: app/build/outputs/apk/*/*.apk

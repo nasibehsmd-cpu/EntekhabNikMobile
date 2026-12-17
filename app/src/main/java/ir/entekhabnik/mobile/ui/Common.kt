@@ -130,6 +130,9 @@ fun RegisterDialog(o: Order, date: String, onDismiss: () -> Unit, time: String =
                 CField(value = amount, onValueChange = { amount = it }, label = { Text("مبلغ (ریال)") }, singleLine = true)
                 CField(value = acc, onValueChange = { acc = it }, label = { Text("حساب (ریال) — اختیاری") }, singleLine = true)
                 CField(value = staff, onValueChange = { staff = it }, label = { Text("پرسنل معرفی‌شده") }, singleLine = true)
+                val people by remember { AppDb.get(ctx).dao().staff() }.collectAsState(emptyList())
+                if (people.any { it.active }) Dropdown("افزودن از فهرست پرسنل", "", people.filter { it.active }.map { it.name },
+                    { n -> staff = if (staff.isBlank()) n else "$staff، $n" })
                 CField(value = job, onValueChange = { job = it }, label = { Text("نوع کار") }, singleLine = true)
                 CField(value = note, onValueChange = { note = it }, label = { Text("توضیحات (اختیاری)") })
             }

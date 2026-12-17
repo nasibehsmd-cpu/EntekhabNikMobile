@@ -157,9 +157,8 @@ object Jal {
 private fun norm(raw: String) = fixDigits(raw).replace('ي', 'ی').replace('ك', 'ک').replace('\u200c', ' ')
 
 /** تشخیص روز از متن پاسخ مشتری، مثل «فردا»، «شنبه»، «۲۰ آذر» */
-fun parseDay(raw: String): JDate? {
+fun parseDay(raw: String, today: JDate = Jal.today()): JDate? {
     val t = norm(raw)
-    val today = Jal.today()
     if (Regex("پس ?فردا").containsMatchIn(t)) return Jal.addDays(today, 2)
     if ("فردا" in t) return Jal.addDays(today, 1)
     if ("امروز" in t) return today

@@ -52,11 +52,12 @@ fun monthsLate(due: JDate): Int {
 
 fun candidates(orders: List<Order>, set: Settings): List<Cand> {
     val today = Jal.today()
-    val latest = orders.filter { it.status !in CLOSED }
+    val latest = orders
         .mapNotNull { o -> Jal.base(o.month, o.day)?.let { o to it } }
         .groupBy { p -> normPhone(p.first.mobile).ifEmpty { fixDigits(p.first.landline) }.ifEmpty { p.first.customer } }
         .map { e -> e.value.maxByOrNull { it.second.key }!! }
-    return latest.mapNotNull { p ->
+    // وضعیت «بسته» از روی آخرین سفارش سنجیده می‌شود تا ردیف قدیمیِ همان مشتری دوباره بالا نیاید
+    return latest.filter { it.first.status !in CLOSED }.mapNotNull { p ->
         val o = p.first
         val b = p.second
         if (o.registered && b.key >= today.key) return@mapNotNull null

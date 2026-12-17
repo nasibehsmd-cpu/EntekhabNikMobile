@@ -181,7 +181,7 @@ fun CallScreen(vm: AppViewModel) {
             // جواب مشتری را بنویس و Enter/Done بزن یا «ثبت جواب و تماس بعدی»؛ در توضیحات ثبت می‌شود و صف به مشتری بعدی می‌رود
             val saveNext: () -> Unit = {
                 if (note.isBlank()) toast(ctx, "اول جواب مشتری را بنویس")
-                else { vm.addNote(o, note.trim()); vm.cDrafts.remove(o.id); note = ""; vm.cDir = 1; idx++ }
+                else { vm.addNote(o, note.trim()); vm.logCall(o, note.trim()); vm.cDrafts.remove(o.id); note = ""; vm.cDir = 1; idx++ }
             }
             // رفتن به مشتری قبلی/بعدی؛ جوابِ نیمه‌نوشته‌شدهٔ هر مشتری برای خودش نگه داشته می‌شود
             val goTo: (Int) -> Unit = { target ->
@@ -206,6 +206,7 @@ fun CallScreen(vm: AppViewModel) {
                     onClick = {
                         if (r.second == "REG") { regFor = o; return@OutlinedButton }
                         vm.addNote(o, if (note.isBlank()) r.first else "${r.first}: ${note.trim()}", r.second)
+                        vm.logCall(o, if (note.isBlank()) r.first else "${r.first}: ${note.trim()}")
                         vm.cDrafts.remove(o.id); note = ""; vm.cDir = 1; idx++
                     },
                     modifier = Modifier.fillMaxWidth()

@@ -29,11 +29,17 @@ fun App(vm: AppViewModel = viewModel()) {
     var tab by remember { mutableIntStateOf(0) }
     var detail by remember { mutableStateOf<Long?>(null) }
     var settings by remember { mutableStateOf(false) }
+    var ai by remember { mutableStateOf(false) }
+    var inbox by remember { mutableStateOf(false) }
+    var showAccounts by remember { mutableStateOf(false) }
     val view = LocalView.current
     // برای ثبت خودکار پاسخ مشتری‌ها در «توضیحات» لازم است
-    val smsPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    val smsPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
     LaunchedEffect(Unit) {
-        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECEIVE_SMS) != PackageManager.PERMISSION_GRANTED) smsPerm.launch(Manifest.permission.RECEIVE_SMS)
+        val need = mutableListOf(Manifest.permission.RECEIVE_SMS, Manifest.permission.SEND_SMS)
+        if (android.os.Build.VERSION.SDK_INT >= 33) need.add(Manifest.permission.POST_NOTIFICATIONS)
+        val missing = need.filter { ContextCompat.checkSelfPermission(ctx, it) != PackageManager.PERMISSION_GRANTED }
+        if (missing.isNotEmpty()) smsPerm.launch(missing.toTypedArray())
     }
     SideEffect { view.keepScreenOn = vm.sendRunning }
 
@@ -47,7 +53,7 @@ fun App(vm: AppViewModel = viewModel()) {
         topBar = {
             TopAppBar(
                 title = { Text("انتخاب نیک") },
-                actions = { TextButton(onClick = { settings = true }) { Text("⚙️", fontSize = 22.sp) } },
+                actions = { TextButton(onClick = { showAccounts = !showAccounts; inbox = false; ai = false; detail = null }) { Text("💰", fontSize = 22.sp) }; TextButton(onClick = { showAccounts = false; inbox = !inbox; ai = false; detail = null }) { Text("📥", fontSize = 22.sp) }; TextButton(onClick = { showAccounts = false; ai = !ai; inbox = false; detail = null }) { Text(if (ai) "✖" else "🤖", fontSize = 22.sp) }; TextButton(onClick = { settings = true }) { Text("⚙️", fontSize = 22.sp) } },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.primary,
                     titleContentColor = MaterialTheme.colorScheme.onPrimary
@@ -57,7 +63,7 @@ fun App(vm: AppViewModel = viewModel()) {
         bottomBar = {
             if (detail == null) Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(vertical = 4.dp)) {
                 tabs.forEachIndexed { i, t ->
-                    Column(Modifier.weight(1f).clickable { tab = i }.padding(vertical = 2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(Modifier.weight(1f).clickable { tab = i; ai = false; inbox = false; showAccounts = false }.padding(vertical = 2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(t.first, fontSize = 18.sp)
                         Text(
                             t.second, fontSize = 10.sp, fontWeight = if (tab == i) FontWeight.Bold else FontWeight.Normal,
@@ -70,7 +76,16 @@ fun App(vm: AppViewModel = viewModel()) {
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
             val d = detail
-            if (d != null) {
+            if (showAccounts) {
+                BackHandler { showAccounts = false }
+                AccountsScreen()
+            } else if (inbox) {
+                BackHandler { inbox = false }
+                InboxScreen(vm)
+            } else if (ai) {
+                BackHandler { ai = false }
+                AssistantScreen(vm)
+            } else if (d != null) {
                 BackHandler { detail = null }
                 DetailScreen(vm, d) { detail = null }
             } else when (tab) {

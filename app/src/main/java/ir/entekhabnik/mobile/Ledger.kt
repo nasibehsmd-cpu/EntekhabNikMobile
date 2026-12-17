@@ -1,0 +1,207 @@
+package ir.entekhabnik.mobile
+
+import android.content.Context
+import androidx.room.*
+import androidx.work.CoroutineWorker
+import androidx.work.WorkerParameters
+import kotlinx.coroutines.flow.Flow
+import org.json.JSONObject
+import java.util.UUID
+
+const val CUSTOMERS = "حساب مشتریان"
+val PARTNERS = listOf("روحی", "صمدی")
+
+@Entity(tableName = "ledger_people")
+data class Account(@PrimaryKey val name: String, val kind: String, val percent: Int = 25) // STAFF, PARTNER, CUSTOMERS
+
+/**
+ * kind: JOB کار، PAY پرداخت پرسنل، MARK پایان ماه، OWED طلب شریک، PAID پول رسیده به شریک،
+ * BASE کمیسیون ماه از اکسل، EXPENSE هزینه، DEBT بدهی مشتری، VOID حذف‌شده
+ */
+@Entity(tableName = "ledger_rows")
+data class Entry(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val person: String, val kind: String,
+    val date: String = "", val month: String = "",
+    val customer: String = "", val address: String = "",
+    val amount: Long = 0, val commission: Long = 0, val percent: Int = 25,
+    val mobile: String = "", val landline: String = "", val note: String = "",
+    val link: String = "",          // o|سفارش|تاریخ| برای ردیف خودکار، g|... برای ردیف‌های جفت
+    val imported: Boolean = false   // ردیف‌های اکسل دست‌نخورده می‌مانند
+)
+
+@Dao
+interface LedgerDao {
+    @Query("SELECT * FROM ledger_people ORDER BY rowid") fun people(): Flow<List<Account>>
+    @Query("SELECT * FROM ledger_people ORDER BY rowid") suspend fun peopleNow(): List<Account>
+    @Query("SELECT * FROM ledger_rows ORDER BY id") fun rows(): Flow<List<Entry>>
+    @Query("SELECT * FROM ledger_rows ORDER BY id") suspend fun rowsNow(): List<Entry>
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun addPerson(a: Account)
+    @Insert suspend fun add(e: Entry)
+    @Update suspend fun update(e: Entry)
+    @Query("UPDATE ledger_rows SET kind = 'VOID' WHERE link = :link AND imported = 0") suspend fun voidLink(link: String)
+    @Query("DELETE FROM ledger_people") suspend fun clearPeople()
+    @Query("DELETE FROM ledger_rows") suspend fun clearRows()
+}
+
+class MonthSum(val month: String, val income: Long, val expense: Long) {
+    val profit get() = income - expense
+    val samadi get() = profit * 2 / 5          // ۴۰٪
+    val rouhi get() = profit - samadi          // ۶۰٪
+}
+
+fun months(rows: List<Entry>): List<MonthSum> {
+    fun counted(e: Entry) = e.kind == "BASE" || e.kind == "EXPENSE" || (e.kind == "JOB" && !e.imported && e.person.isNotEmpty())
+    return rows.filter { it.month.isNotEmpty() && counted(it) }.groupBy { it.month }.toSortedMap().map { (m, l) ->
+        MonthSum(m, l.filter { it.kind == "BASE" }.sumOf { it.amount } + l.filter { it.kind == "JOB" }.sumOf { it.commission },
+            l.filter { it.kind == "EXPENSE" }.sumOf { it.amount })
+    }
+}
+
+/** پرسنل: مثبت = بدهکار به شرکت. شریک: مثبت = طلبکار از شرکت. */
+fun balanceOf(a: Account, rows: List<Entry>, ms: List<MonthSum>): Long {
+    val mine = rows.filter { it.person == a.name }
+    fun sum(k: String) = mine.filter { it.kind == k }.sumOf { it.amount }
+    return when (a.kind) {
+        "STAFF" -> mine.filter { it.kind == "JOB" }.sumOf { it.commission } - sum("PAY")
+        "CUSTOMERS" -> sum("DEBT")
+        else -> sum("OWED") - sum("PAID") + ms.sumOf { if (a.name == "صمدی") it.samadi else it.rouhi }
+    }
+}
+
+fun monthKey(d: JDate) = "%d/%02d".format(java.util.Locale.US, d.y, d.m)
+fun shortDate(d: JDate) = "${d.y % 1000}/${d.m}/${d.d}"
+
+object Ledger {
+    private fun sp(c: Context) = c.getSharedPreferences("enik", 0)
+    /** کارهای از این تاریخ به بعد از «ثبت‌شده‌ها» وارد حساب می‌شوند؛ صفر = هنوز خاموش */
+    fun start(c: Context) = sp(c).getInt("ledgerStart", 0)
+    fun setStart(c: Context, d: JDate) { sp(c).edit().putInt("ledgerStart", d.key).apply() }
+
+    /** ورود یک‌بارهٔ حساب‌ها از فایل ساخته‌شده از اکسل */
+    suspend fun import(c: Context, json: String): String {
+        val root = JSONObject(json)
+        require(root.optString("format") == "enik-ledger-1")
+        val db = AppDb.get(c)
+        return db.withTransaction {
+            val l = db.ledger()
+            if (l.rowsNow().any { it.imported }) return@withTransaction "حساب‌ها قبلاً وارد شده‌اند؛ دوباره وارد نشد."
+            val staff = db.dao().staffNow().map { normFa(it.name) }.toSet()
+            val people = root.getJSONArray("people")
+            for (i in 0 until people.length()) {
+                val p = people.getJSONObject(i)
+                val name = p.getString("name")
+                l.addPerson(Account(name, p.getString("kind")))
+                if (p.getString("kind") == "STAFF" && normFa(name) !in staff) db.dao().saveStaff(Staff(name, ""))
+            }
+            val rows = root.getJSONArray("rows")
+            for (i in 0 until rows.length()) {
+                val r = rows.getJSONObject(i)
+                l.add(Entry(person = r.getString("person"), kind = r.getString("kind"), date = r.optString("date"), month = r.optString("month"),
+                    customer = r.optString("customer"), address = r.optString("address"), amount = r.optLong("amount"), commission = r.optLong("commission"),
+                    mobile = r.optString("mobile"), landline = r.optString("landline"), note = r.optString("note"), imported = true))
+            }
+            "${rows.length()} ردیف حساب وارد شد."
+        }
+    }
+
+    /** کارهای انجام‌شدهٔ «ثبت‌شده‌ها» را یک بار به حساب هر نیرو اضافه می‌کند؛ لغوشده‌ها برمی‌گردند */
+    suspend fun sync(c: Context, includeToday: Boolean = false) {
+        val start = start(c)
+        if (start == 0) return
+        val db = AppDb.get(c)
+        db.withTransaction {
+            val l = db.ledger()
+            val rows = l.rowsNow()
+            val accounts = l.peopleNow().filter { it.kind == "STAFF" }
+            val staff = db.dao().staffNow()
+            val known = staff + accounts.filter { a -> staff.none { normFa(it.name) == normFa(a.name) } }.map { Staff(it.name, "") }
+            val today = Jal.today()
+            for (o in db.dao().ordersNow()) {
+                val d = Jal.base(o.month, o.day) ?: continue
+                val link = "o|${o.id}|${d.key}|"
+                val posted = rows.filter { it.link == link }
+                if (o.cancelled) { if (posted.any { it.kind == "JOB" }) l.voidLink(link); continue }
+                val done = d.key < today.key || (includeToday && d.key == today.key)
+                if (!o.registered || d.key < start || !done || posted.isNotEmpty()) continue
+                val (found, unknown) = assignedStaff(o.staff, known)
+                val names = found.map { s -> accounts.firstOrNull { normFa(it.name) == normFa(s.name) }?.name ?: s.name }
+                val single = names.size + unknown.size == 1
+                val base = Entry(person = "", kind = "JOB", date = shortDate(d), month = monthKey(d), customer = o.customer, address = o.address,
+                    mobile = o.mobile, landline = o.landline, link = link)
+                for (n in names) {
+                    val pct = accounts.firstOrNull { it.name == n }?.percent ?: 25
+                    if (accounts.none { it.name == n }) l.addPerson(Account(n, "STAFF"))
+                    // برای چند نیرو مبلغ هرکدام جدا وارد می‌شود
+                    val amount = if (single) o.amount else 0L
+                    l.add(base.copy(person = n, amount = amount, percent = pct, commission = amount * pct / 100))
+                }
+                for (u in unknown) l.add(base.copy(amount = if (single) o.amount else 0L, note = "نام ناشناس: $u"))
+                if (names.isEmpty() && unknown.isEmpty()) l.add(base.copy(amount = o.amount, note = "بدون پرسنل"))
+            }
+        }
+    }
+
+    suspend fun addPerson(c: Context, name: String, percent: Int) {
+        val db = AppDb.get(c)
+        db.ledger().addPerson(Account(name, "STAFF", percent))
+        if (db.dao().staffNow().none { normFa(it.name) == normFa(name) }) db.dao().saveStaff(Staff(name, ""))
+    }
+
+    private fun today() = Jal.today()
+    private fun group() = "g|${UUID.randomUUID()}"
+
+    suspend fun payment(c: Context, person: String, amount: Long, desc: String, route: String, partner: String) {
+        val db = AppDb.get(c)
+        db.withTransaction {
+            val g = group(); val d = shortDate(today())
+            db.ledger().add(Entry(person = person, kind = "PAY", date = d, customer = desc, address = route, amount = amount, link = g))
+            if (partner in PARTNERS) db.ledger().add(Entry(person = partner, kind = "PAID", date = d, customer = desc, address = route, amount = amount, link = g))
+        }
+    }
+
+    suspend fun expense(c: Context, title: String, amount: Long, partner: String) {
+        val db = AppDb.get(c)
+        db.withTransaction {
+            val g = group(); val t = today()
+            db.ledger().add(Entry(person = "", kind = "EXPENSE", date = shortDate(t), month = monthKey(t), customer = title, amount = amount, link = g))
+            db.ledger().add(Entry(person = partner, kind = "OWED", date = shortDate(t), customer = title, amount = amount, link = g))
+        }
+    }
+
+    suspend fun transfer(c: Context, from: String, to: String, amount: Long) {
+        val db = AppDb.get(c)
+        db.withTransaction {
+            val g = group(); val d = shortDate(today())
+            db.ledger().add(Entry(person = from, kind = "OWED", date = d, customer = "واریز به $to", amount = amount, link = g))
+            db.ledger().add(Entry(person = to, kind = "PAID", date = d, customer = "دریافت از $from", amount = amount, link = g))
+        }
+    }
+
+    suspend fun debt(c: Context, customer: String, staff: String, amount: Long) {
+        val db = AppDb.get(c)
+        db.withTransaction {
+            val g = group(); val d = shortDate(today())
+            db.ledger().add(Entry(person = CUSTOMERS, kind = "DEBT", date = d, customer = "${customer}_$staff", amount = amount, link = g))
+            db.ledger().add(Entry(person = staff, kind = "PAY", date = d, customer = "${customer}_$staff", address = "بدهی مشتری", amount = amount, link = g))
+        }
+    }
+
+    suspend fun settle(c: Context, debt: Entry, partner: String) {
+        val db = AppDb.get(c)
+        db.withTransaction {
+            db.ledger().update(debt.copy(kind = "VOID"))
+            db.ledger().add(Entry(person = partner, kind = "PAID", date = shortDate(today()), customer = "وصول ${debt.customer}", amount = debt.amount, link = "settle"))
+        }
+    }
+
+    suspend fun remove(c: Context, e: Entry) {
+        if (e.imported) return
+        val l = AppDb.get(c).ledger()
+        if (e.link.startsWith("g|")) l.voidLink(e.link) else l.update(e.copy(kind = "VOID"))
+    }
+}
+
+class LedgerWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
+    override suspend fun doWork(): Result { Ledger.sync(applicationContext); return Result.success() }
+}

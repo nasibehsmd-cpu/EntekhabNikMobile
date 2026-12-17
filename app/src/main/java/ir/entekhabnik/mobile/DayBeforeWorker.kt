@@ -1,17 +1,10 @@
 package ir.entekhabnik.mobile
 
 import android.content.Context
-import android.os.Build
-import android.telephony.SmsManager
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
 
-/**
- * هر ساعت اجرا می‌شود؛ بعد از ساعت تعیین‌شده، برای سفارش‌های «ثبت‌شده»ٔ فردا پیام یادآوری می‌فرستد.
- * هر سفارش (با تاریخ فعلی‌اش) فقط یک بار پیام می‌گیرد.
- */
+/** هر ساعت؛ پیام‌های یک روز قبل را فقط در صف می‌گذارد. کلید یکتا مانع تکرار است و ردیف سفارش بازنویسی نمی‌شود. */
 class DayBeforeWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
     override suspend fun doWork(): Result {
         val c = applicationContext
@@ -19,67 +12,29 @@ class DayBeforeWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, 
         if (!sp.getBoolean("dayOn", false)) return Result.success()
         val tpl = sp.getString("dayTpl", DEF_DAY) ?: DEF_DAY
         val hm = (sp.getString("dayTime", "10:00") ?: "10:00").split(":")
-        val h = hm.getOrNull(0)?.toIntOrNull() ?: 10
-        val mi = hm.getOrNull(1)?.toIntOrNull() ?: 0
         val today = Jal.today()
-        if (System.currentTimeMillis() < Jal.toMillisAt(today, h, mi)) return Result.success()
+        if (System.currentTimeMillis() < Jal.toMillisAt(today, hm.getOrNull(0)?.toIntOrNull() ?: 10, hm.getOrNull(1)?.toIntOrNull() ?: 0)) return Result.success()
         val tomorrow = Jal.addDays(today, 1)
-        val sent = HashSet(sp.getStringSet("daySent", emptySet()) ?: emptySet())
+        val sent = sp.getStringSet("daySent", emptySet()) ?: emptySet()
         val dao = AppDb.get(c).dao()
-        val todo = dao.ordersNow().filter {
-            it.registered && Jal.base(it.month, it.day)?.key == tomorrow.key &&
-                smsNumber(it).isNotEmpty() && "${it.id}|${tomorrow.key}" !in sent
-        }
-        val staffTargets = dao.staffNow()
-        val registeredTomorrow = dao.ordersNow().filter {
-            it.registered && Jal.base(it.month, it.day)?.key == tomorrow.key && !it.staffSmsSent
-        }
-        val staffTodo = registeredTomorrow.flatMap { order ->
-            staffTargets.filter { person ->
-                order.staff.contains(person.name, ignoreCase = true) && normPhone(person.phone).matches(Regex("^09\\d{9}$"))
-            }.map { person -> Triple(order, person.name, normPhone(person.phone)) }
-        }
-
-        if (todo.isEmpty() && staffTodo.isEmpty()) return Result.success()
-        val gap = sp.getInt("delay", 30).coerceAtLeast(5) * 1000L
-        val sm = if (Build.VERSION.SDK_INT >= 31) c.getSystemService(SmsManager::class.java)
-        else @Suppress("DEPRECATION") SmsManager.getDefault()
-        val start = System.currentTimeMillis()
-        var sentCount = 0
-        for (o in todo) {
-            if (System.currentTimeMillis() - start > 7 * 60_000L) break
-            try {
-                sm.sendMultipartTextMessage(smsNumber(o), null, sm.divideMessage(dayMsg(tpl, o)), null, null)
-                sent.add("${o.id}|${tomorrow.key}")
-                sp.edit().putStringSet("daySent", HashSet(sent)).apply()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // در اجرای بعدی (یک ساعت بعد) دوباره تلاش می‌شود
+        val staff = dao.staffNow()
+        for (o in dao.ordersNow().filter { it.registered && Jal.base(it.month, it.day)?.key == tomorrow.key }) {
+            val g = orderGuard(o)
+            val mark = "${o.id}|${tomorrow.key}"
+            if (smsNumber(o).isNotEmpty() && mark !in sent) dao.addSms(
+                Outbox(phone = smsNumber(o), name = o.customer, text = dayMsg(tpl, o), kind = "CUSTOMER",
+                    dedupe = "day|${smsNumber(o)}|${tomorrow.key}", orderId = o.id, guard = g, mark = mark)
+            )
+            if (o.staffSmsSent) continue
+            // فقط پرسنل فعالی که تیک یادآوری دارند
+            for (s in assignedStaff(o.staff, staff).first.filter { it.active && it.remind && validMobile(it.phone) }) {
+                val k = "staff|${o.id}|${tomorrow.key}|${s.name}"
+                if (k in sent) continue
+                val text = listOf(o.customer, o.address, o.amount.toString(), o.landline, o.mobile, o.job, o.time).joinToString("\t")
+                dao.addSms(Outbox(phone = normPhone(s.phone), name = s.name, text = text, kind = "STAFF_DAY", dedupe = k, orderId = o.id, guard = g, mark = k))
             }
-            sentCount++
-            if (sentCount < todo.size + staffTodo.size) delay(gap)
         }
-        for ((order, name, phone) in staffTodo) {
-            if (System.currentTimeMillis() - start > 7 * 60_000L) break
-            val key = "staff|${order.id}|${tomorrow.key}|$name"
-            // پیامک پرسنل بدون کد پیگیری، تاریخ، پرسنل معرفی‌شده، توضیحات، حساب و دریافت‌شده
-            val staffMsg = listOf(order.customer, order.address,
-                order.amount.toString(), order.landline, order.mobile, order.job,
-                order.time).joinToString("\t")
-            try {
-                sm.sendMultipartTextMessage(phone, null, sm.divideMessage(staffMsg), null, null)
-                dao.updateOrder(order.copy(staffSmsSent = true))
-                sent.add(key)
-                sp.edit().putStringSet("daySent", HashSet(sent)).apply()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // در اجرای بعدی (یک ساعت بعد) دوباره تلاش می‌شود
-            }
-            sentCount++
-            if (sentCount < todo.size + staffTodo.size) delay(gap)
-        }
+        kickOutbox(c)
         return Result.success()
     }
 }

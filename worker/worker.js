@@ -1,0 +1,36 @@
+const F = ["query","name","address","mobile","landline","month","day","time","job","staff","amount","notes"];
+const TOOLS = [
+  ["search_customer","جست‌وجوی مشتری"],["get_customer_orders","نمایش سفارش‌های مشتری"],
+  ["create_customer","ثبت مشتری جدید"],["create_order","ثبت سفارش برای مشتری موجود"],
+  ["update_order","ویرایش سفارش؛ query مشتری و فقط فیلدهای تازه"],["delete_order","حذف دائمی سفارش؛ فقط وقتی صریحاً گفته شود حذف کن. کنسل و لغو حذف نیست"],
+  ["cancel_order","کنسل یا لغو سفارش ثبت‌شده؛ query نام و آدرس مشتری"],
+  ["request_call","درخواست تماس با یک شماره یا مشتری"],
+  ["call_history","پرسش اینکه آیا با کسی تماس گرفته شده"],
+  ["generate_report","گزارش؛ month اختیاری"]
+].map(([name, description]) => ({ type: "function", function: { name, description,
+  parameters: { type: "object", properties: Object.fromEntries(F.map(f => [f, { type: "string" }])) } } }));
+const json = (o, status = 200) => Response.json(o, { status });
+export default {
+  async fetch(req, env) {
+    if (req.method !== "POST" || !env.APP_TOKEN || req.headers.get("Authorization") !== "Bearer " + env.APP_TOKEN) return json({ error: "دسترسی غیرمجاز" }, 401);
+    try {
+      const { text, today } = await req.json();
+      if (!text || text.length > 600) return json({ error: "متن خالی یا بیش از حد بلند است" }, 400);
+      const r = await env.AI.run("@cf/zai-org/glm-4.7-flash", {
+        messages: [
+          { role: "system", content: `دستیار برنامه نظافتی هستی. امروز ${today} (شمسی). فقط یک ابزار مناسب را صدا بزن. query نام مشتری است. month مثل «آذر 1405»، day عدد، amount ریال. چیزی را که کاربر نگفته نساز. کنسل و لغو همیشه cancel_order است. [PHONE_n] یا [PHONE] را عیناً برگردان.` },
+          { role: "user", content: text }
+        ],
+        tools: TOOLS, max_tokens: 700, temperature: 0.1, chat_template_kwargs: { enable_thinking: false }
+      });
+      const m = r.choices?.[0]?.message ?? r;
+      const c = m.tool_calls?.[0];
+      if (!c) return json({ reply: m.content ?? m.response ?? "متوجه نشدم." });
+      const f = c.function ?? c;
+      return json({ tool: f.name, args: typeof f.arguments === "string" ? JSON.parse(f.arguments) : f.arguments });
+    } catch (e) {
+      const q = /4006|neuron|allocation/i.test(String(e));
+      return json({ error: q ? "سهمیه رایگان امروز تمام شد" : "خطای مدل" }, q ? 429 : 502);
+    }
+  }
+};

@@ -33,8 +33,39 @@ data class Order(
 
 @Entity(tableName = "staff")
 data class Staff(
-    @PrimaryKey val name: String,
-    val phone: String
+    @PrimaryKey val name: String,   // نام کامل؛ همان متنی که در «پرسنل معرفی‌شده» می‌آید
+    val phone: String,
+    @ColumnInfo(defaultValue = "''") val firstName: String = "",
+    @ColumnInfo(defaultValue = "''") val lastName: String = "",
+    @ColumnInfo(defaultValue = "1") val active: Boolean = true,
+    @ColumnInfo(defaultValue = "1") val remind: Boolean = false // پیامک یادآوری روز قبل
+)
+
+@Entity(tableName = "commands", indices = [Index(value = ["dedupe"], unique = true)])
+data class Command(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val dedupe: String, val text: String, val time: Long,
+    val status: String = "NEW", // NEW, WAIT, DONE, HELD, FAILED, TRIAL, IGNORED
+    val intent: String = "", val data: String = "", val result: String = ""
+)
+
+@Entity(tableName = "call_tasks")
+data class CallTask(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val phone: String, val customer: String, val note: String, val urgent: Boolean,
+    val status: String = "OPEN", // OPEN, FOLLOWUP, DONE
+    val result: String = "", val created: Long, val calledAt: Long = 0, val doneAt: Long = 0
+)
+
+@Entity(tableName = "outbox", indices = [Index(value = ["dedupe"], unique = true)])
+data class Outbox(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val phone: String, val name: String, val text: String,
+    val kind: String, // REPORT, STAFF_CANCEL, STAFF_DAY, CUSTOMER
+    val status: String = "QUEUED", // APPROVAL, QUEUED, HELD, SENDING, SENT, FAILED, UNKNOWN, CANCELLED
+    val dedupe: String, val orderId: Long = 0, val guard: String = "", val mark: String = "",
+    val sendAt: Long = 0, val parts: Int = 1, val okParts: Int = 0, val attempts: Int = 0,
+    val error: String = "", val updated: Long = 0
 )
 
 @Entity(tableName = "replies")
@@ -64,14 +95,51 @@ interface AppDao {
     @Query("SELECT * FROM staff") suspend fun staffNow(): List<Staff>
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveStaff(s: Staff)
     @Query("DELETE FROM staff WHERE name = :name") suspend fun deleteStaff(name: String)
+    @Query("DELETE FROM staff") suspend fun clearStaff()
+    @Query("SELECT * FROM replies") suspend fun repliesNow(): List<Reply>
+    @Query("DELETE FROM replies") suspend fun clearReplies()
+
+    // به‌روزرسانی‌های تک‌ستونی تا ردیف قدیمی روی تغییرات تازه نوشته نشود
+    @Query("UPDATE orders SET staffSmsSent = 1 WHERE id = :id") suspend fun markStaffSent(id: Long)
+    @Query("UPDATE orders SET followDate = :today WHERE id = :id") suspend fun touch(id: Long, today: String)
+    @Query("UPDATE orders SET notes = :text, followDate = :today WHERE id = :id") suspend fun setReply(id: Long, text: String, today: String)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun addCommand(c: Command): Long
+    @Update suspend fun updateCommand(c: Command)
+    @Query("SELECT * FROM commands WHERE id = :id") suspend fun command(id: Long): Command?
+    @Query("SELECT * FROM commands WHERE status = 'NEW' ORDER BY id") suspend fun newCommands(): List<Command>
+    @Query("SELECT * FROM commands WHERE status = 'WAIT' AND time > :since ORDER BY id DESC LIMIT 1") suspend fun waiting(since: Long): Command?
+    @Query("SELECT COUNT(*) FROM commands WHERE text = :text AND time > :since AND id != :id AND status = 'DONE'") suspend fun similar(text: String, since: Long, id: Long): Int
+    @Query("SELECT * FROM commands ORDER BY id DESC LIMIT 30") fun commands(): Flow<List<Command>>
+
+    @Insert suspend fun addTask(t: CallTask): Long
+    @Update suspend fun updateTask(t: CallTask)
+    @Query("SELECT * FROM call_tasks ORDER BY id DESC") fun tasks(): Flow<List<CallTask>>
+    @Query("SELECT * FROM call_tasks ORDER BY id DESC") suspend fun tasksNow(): List<CallTask>
+    @Query("DELETE FROM call_tasks") suspend fun clearTasks()
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun addSms(o: Outbox): Long
+    @Query("SELECT * FROM outbox ORDER BY id DESC LIMIT 500") fun outbox(): Flow<List<Outbox>>
+    @Query("SELECT * FROM outbox WHERE id = :id") suspend fun sms(id: Long): Outbox?
+    @Query("SELECT * FROM outbox WHERE status = 'QUEUED' AND sendAt <= :now ORDER BY CASE kind WHEN 'REPORT' THEN 0 WHEN 'STAFF_CANCEL' THEN 1 ELSE 2 END, sendAt, id LIMIT 1") suspend fun nextSms(now: Long): Outbox?
+    @Query("SELECT MIN(sendAt) FROM outbox WHERE status = 'QUEUED'") suspend fun nextAt(): Long?
+    @Query("UPDATE outbox SET status = 'SENDING', parts = :parts, okParts = 0, attempts = attempts + 1, updated = :now WHERE id = :id AND status = 'QUEUED'") suspend fun claim(id: Long, parts: Int, now: Long): Int
+    @Query("UPDATE outbox SET okParts = okParts + 1 WHERE id = :id AND attempts = :attempt AND status IN ('SENDING','UNKNOWN')") suspend fun partOk(id: Long, attempt: Int): Int
+    @Query("UPDATE outbox SET status = 'SENT', updated = :now WHERE id = :id AND status IN ('SENDING','UNKNOWN') AND okParts >= parts") suspend fun finishSms(id: Long, now: Long): Int
+    @Query("UPDATE outbox SET status = :status, error = :error, sendAt = :sendAt, updated = :now WHERE id = :id") suspend fun setSms(id: Long, status: String, error: String, sendAt: Long, now: Long)
+    @Query("UPDATE outbox SET status = :to WHERE id = :id AND status = :from") suspend fun move(id: Long, from: String, to: String): Int
+    @Query("UPDATE outbox SET status = 'UNKNOWN' WHERE status = 'SENDING' AND updated < :before") suspend fun expireSending(before: Long)
+    @Query("SELECT COALESCE(SUM(parts),0) FROM outbox WHERE updated > :since AND status IN ('SENDING','SENT','FAILED','UNKNOWN')") suspend fun partsSince(since: Long): Int
+    @Query("SELECT COUNT(*) FROM outbox WHERE orderId = :orderId AND kind = 'STAFF_DAY' AND guard = :guard AND status != 'SENT'") suspend fun staffPending(orderId: Long, guard: String): Int
     @Query("SELECT * FROM replies ORDER BY time DESC") fun replies(): Flow<List<Reply>>
     @Insert suspend fun insertReply(r: Reply)
     @Query("UPDATE replies SET handled = 1 WHERE id = :id") suspend fun handleReply(id: Long)
 }
 
-@Database(entities = [Order::class, Reply::class, Staff::class], version = 5, exportSchema = false)
+@Database(entities = [Order::class, Reply::class, Staff::class, Command::class, CallTask::class, Outbox::class, Account::class, Entry::class], version = 7, exportSchema = false)
 abstract class AppDb : RoomDatabase() {
     abstract fun dao(): AppDao
+    abstract fun ledger(): LedgerDao
 
     companion object {
         @Volatile private var inst: AppDb? = null
@@ -95,6 +163,24 @@ abstract class AppDb : RoomDatabase() {
                     override fun migrate(db: SupportSQLiteDatabase) {
                         db.execSQL("ALTER TABLE orders ADD COLUMN staffSmsSent INTEGER NOT NULL DEFAULT 0")
                         db.execSQL("CREATE TABLE IF NOT EXISTS staff (name TEXT NOT NULL PRIMARY KEY, phone TEXT NOT NULL)")
+                    }
+                }, object : Migration(5, 6) {
+                    override fun migrate(db: SupportSQLiteDatabase) {
+                        // فقط افزودنی؛ پرسنل قبلی تیک یادآوری روشن می‌گیرند تا رفتار قبلی حفظ شود
+                        db.execSQL("ALTER TABLE staff ADD COLUMN firstName TEXT NOT NULL DEFAULT ''")
+                        db.execSQL("ALTER TABLE staff ADD COLUMN lastName TEXT NOT NULL DEFAULT ''")
+                        db.execSQL("ALTER TABLE staff ADD COLUMN active INTEGER NOT NULL DEFAULT 1")
+                        db.execSQL("ALTER TABLE staff ADD COLUMN remind INTEGER NOT NULL DEFAULT 1")
+                        db.execSQL("CREATE TABLE IF NOT EXISTS `commands` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `dedupe` TEXT NOT NULL, `text` TEXT NOT NULL, `time` INTEGER NOT NULL, `status` TEXT NOT NULL, `intent` TEXT NOT NULL, `data` TEXT NOT NULL, `result` TEXT NOT NULL)")
+                        db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_commands_dedupe` ON `commands` (`dedupe`)")
+                        db.execSQL("CREATE TABLE IF NOT EXISTS `call_tasks` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `phone` TEXT NOT NULL, `customer` TEXT NOT NULL, `note` TEXT NOT NULL, `urgent` INTEGER NOT NULL, `status` TEXT NOT NULL, `result` TEXT NOT NULL, `created` INTEGER NOT NULL, `calledAt` INTEGER NOT NULL, `doneAt` INTEGER NOT NULL)")
+                        db.execSQL("CREATE TABLE IF NOT EXISTS `outbox` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `phone` TEXT NOT NULL, `name` TEXT NOT NULL, `text` TEXT NOT NULL, `kind` TEXT NOT NULL, `status` TEXT NOT NULL, `dedupe` TEXT NOT NULL, `orderId` INTEGER NOT NULL, `guard` TEXT NOT NULL, `mark` TEXT NOT NULL, `sendAt` INTEGER NOT NULL, `parts` INTEGER NOT NULL, `okParts` INTEGER NOT NULL, `attempts` INTEGER NOT NULL, `error` TEXT NOT NULL, `updated` INTEGER NOT NULL)")
+                        db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_outbox_dedupe` ON `outbox` (`dedupe`)")
+                    }
+                }, object : Migration(6, 7) {
+                    override fun migrate(db: SupportSQLiteDatabase) {
+                        db.execSQL("CREATE TABLE IF NOT EXISTS `ledger_people` (`name` TEXT NOT NULL, `kind` TEXT NOT NULL, `percent` INTEGER NOT NULL, PRIMARY KEY(`name`))")
+                        db.execSQL("CREATE TABLE IF NOT EXISTS `ledger_rows` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `person` TEXT NOT NULL, `kind` TEXT NOT NULL, `date` TEXT NOT NULL, `month` TEXT NOT NULL, `customer` TEXT NOT NULL, `address` TEXT NOT NULL, `amount` INTEGER NOT NULL, `commission` INTEGER NOT NULL, `percent` INTEGER NOT NULL, `mobile` TEXT NOT NULL, `landline` TEXT NOT NULL, `note` TEXT NOT NULL, `link` TEXT NOT NULL, `imported` INTEGER NOT NULL)")
                     }
                 })
                 .build().also { inst = it }
