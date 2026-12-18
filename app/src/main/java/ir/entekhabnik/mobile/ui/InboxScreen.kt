@@ -22,6 +22,8 @@ fun InboxScreen(vm: AppViewModel) {
     var phone by remember { mutableStateOf(cfg.manager) }
     var pin by remember { mutableStateOf(cfg.pin) }
     var confirm by remember { mutableStateOf(false) }
+    var gate by remember { mutableStateOf<List<String>?>(null) }   // شرط‌های برقرارنشده برای اجرای واقعی
+    var goLive by remember { mutableStateOf(false) }
     val waiting = outbox.filter { it.status == "APPROVAL" }
     val queue = outbox.filter { it.status != "APPROVAL" && it.status != "CANCELLED" }.take(30)
 
@@ -36,7 +38,21 @@ fun InboxScreen(vm: AppViewModel) {
                         if (it && !validMobile(phone)) toast(ctx, "اول شمارهٔ معتبر را وارد کنید")
                         else { cfg.manager = phone; cfg.pin = pin; cfg.enabled = it; on = it }
                     }
-                    Tick("حالت آزمایشی (فقط تشخیص، بدون اجرا)", trial) { cfg.trial = it; trial = it }
+                    Tick("حالت آزمایشی (تشخیص؛ اجرا فقط با تأیید شما)", trial) { wantTrial ->
+                        if (wantTrial) { cfg.trial = true; trial = true }
+                        else {
+                            val ok = commands.count { it.intent.isNotEmpty() && it.status in setOf("TRIAL", "DONE") }
+                            val missing = listOfNotNull(
+                                "شمارهٔ معتبر همکار" .takeIf { !validMobile(phone) },
+                                "روشن‌بودن دستیار پیامکی".takeIf { !on },
+                                "آدرس Worker و توکن (صفحهٔ 🤖)".takeIf { loadAi(ctx).let { p -> p.first.isEmpty() || p.second.isEmpty() } },
+                                "دست‌کم ۳ دستور درست تشخیص‌داده‌شده (الان $ok)".takeIf { ok < 3 }
+                            )
+                            if (missing.isEmpty()) goLive = true else gate = missing
+                        }
+                    }
+                    Text(if (trial) "در حالت آزمایشی هر دستور را زیر «دستورهای همکار» با «اجرا با تأیید من» اجرا می‌کنید. اجرای خودکار بعد از ۳ تشخیص درست باز می‌شود."
+                        else "اجرای خودکار روشن است: فقط لغو/ثبتِ دقیق و یکتا اجرا می‌شود؛ مبهم‌ها سؤال می‌شوند. بیش از ۵ تغییر در ۱۰ دقیقه متوقف می‌شود.")
                     Button(onClick = { cfg.manager = phone; cfg.pin = pin; toast(ctx, "ذخیره شد") }) { Text("ذخیره") }
                     Text("آدرس Worker و توکن را در صفحهٔ 🤖 ← «تنظیم اتصال» وارد کنید.")
                 }
@@ -84,10 +100,22 @@ fun InboxScreen(vm: AppViewModel) {
         items(commands, key = { "c${it.id}" }) { m ->
             Column {
                 Text("${m.text}\n${m.result.ifEmpty { "در صف" }}")
+                if (m.status == "TRIAL" && m.intent.isNotEmpty() && m.intent != "unknown") TextButton(onClick = { vm.approveTrial(m) }) { Text("اجرا با تأیید من") }
                 if (m.status == "HELD") TextButton(onClick = { vm.runHeld(m) }) { Text("الان اجرا شود") }
             }
         }
     }
+    gate?.let { list ->
+        AlertDialog(onDismissRequest = { gate = null }, title = { Text("هنوز نمی‌شود خودکار شود") },
+            text = { Text("این موارد کامل نیست:\n" + list.joinToString("\n") { "• $it" }) },
+            confirmButton = { TextButton(onClick = { gate = null }) { Text("باشه") } })
+    }
+    if (goLive) AlertDialog(onDismissRequest = { goLive = false }, title = { Text("اجرای واقعی خودکار؟") },
+        text = { Text("پیام شمارهٔ همکار، در صورت تطبیق دقیق و یکتا، بدون پرسیدن لغو یا ثبت می‌شود.\n" +
+            (if (pin.isEmpty()) "⚠️ رمز تعیین نکرده‌اید و شمارهٔ فرستنده قابل جعل است.\n" else "") +
+            "هر زمان با برگرداندن حالت آزمایشی یا خاموش‌کردن دستیار متوقف می‌شود.") },
+        confirmButton = { TextButton(onClick = { cfg.trial = false; trial = false; goLive = false }) { Text("فعال شود") } },
+        dismissButton = { TextButton(onClick = { goLive = false }) { Text("انصراف") } })
     if (confirm) AlertDialog(
         onDismissRequest = { confirm = false },
         title = { Text("ارسال ${waiting.size} پیامک؟") },

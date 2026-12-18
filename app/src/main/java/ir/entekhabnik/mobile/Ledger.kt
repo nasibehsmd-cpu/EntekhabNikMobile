@@ -77,6 +77,7 @@ object Ledger {
     /** کارهای از این تاریخ به بعد از «ثبت‌شده‌ها» وارد حساب می‌شوند؛ صفر = هنوز خاموش */
     fun start(c: Context) = sp(c).getInt("ledgerStart", 0)
     fun setStart(c: Context, d: JDate) { sp(c).edit().putInt("ledgerStart", d.key).apply() }
+    fun disable(c: Context) { sp(c).edit().putInt("ledgerStart", 0).apply() }
 
     /** ورود یک‌بارهٔ حساب‌ها از فایل ساخته‌شده از اکسل */
     suspend fun import(c: Context, json: String): String {
@@ -101,7 +102,9 @@ object Ledger {
                     customer = r.optString("customer"), address = r.optString("address"), amount = r.optLong("amount"), commission = r.optLong("commission"),
                     mobile = r.optString("mobile"), landline = r.optString("landline"), note = r.optString("note"), imported = true))
             }
-            "${rows.length()} ردیف حساب وارد شد."
+            // از همین امروز کارهای ثبت‌شده خودکار اضافه شوند؛ تاریخ قابل تغییر است
+            if (start(c) == 0) setStart(c, Jal.today())
+            "${rows.length()} ردیف حساب وارد شد. افزودن خودکار از امروز روشن شد."
         }
     }
 
@@ -182,7 +185,7 @@ object Ledger {
         val db = AppDb.get(c)
         db.withTransaction {
             val g = group(); val d = shortDate(today())
-            db.ledger().add(Entry(person = CUSTOMERS, kind = "DEBT", date = d, customer = "${customer}_$staff", amount = amount, link = g))
+            db.ledger().add(Entry(person = CUSTOMERS, kind = "DEBT", date = d, customer = "${customer}_$staff", note = MONTHS[today().m - 1], amount = amount, link = g))
             db.ledger().add(Entry(person = staff, kind = "PAY", date = d, customer = "${customer}_$staff", address = "بدهی مشتری", amount = amount, link = g))
         }
     }

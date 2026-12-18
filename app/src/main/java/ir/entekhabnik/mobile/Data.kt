@@ -109,6 +109,7 @@ interface AppDao {
     @Query("SELECT * FROM commands WHERE id = :id") suspend fun command(id: Long): Command?
     @Query("SELECT * FROM commands WHERE status = 'NEW' ORDER BY id") suspend fun newCommands(): List<Command>
     @Query("SELECT * FROM commands WHERE status = 'WAIT' AND time > :since ORDER BY id DESC LIMIT 1") suspend fun waiting(since: Long): Command?
+    @Query("SELECT COUNT(*) FROM commands WHERE status = 'DONE' AND intent IN ('cancel','register') AND time > :since") suspend fun recentChanges(since: Long): Int
     @Query("SELECT COUNT(*) FROM commands WHERE text = :text AND time > :since AND id != :id AND status = 'DONE'") suspend fun similar(text: String, since: Long, id: Long): Int
     @Query("SELECT * FROM commands ORDER BY id DESC LIMIT 30") fun commands(): Flow<List<Command>>
 

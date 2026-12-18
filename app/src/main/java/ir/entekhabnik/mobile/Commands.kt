@@ -56,16 +56,21 @@ object Commands {
         // تماس فوری به اینترنت و مدل نیاز ندارد
         val phone = findPhone(text)
         if (!cfg.trial && phone.isNotEmpty() && CALL.containsMatchIn(text) && !HISTORY.containsMatchIn(text)) {
-            val cmd = dao.command(id) ?: return
-            val name = dao.ordersNow().lastOrNull { normPhone(it.mobile) == phone || normPhone(it.landline) == phone }?.customer ?: ""
-            if (dao.tasksNow().none { it.phone == phone && it.status != "DONE" })
-                dao.addTask(CallTask(phone = phone, customer = name, note = text, urgent = true, created = time))
-            dao.updateCommand(cmd.copy(status = "DONE", intent = "call", result = "درخواست تماس ثبت شد"))
-            notifyUser(c, "📞 تماس فوری", "$name $phone\n$text")
-            report(c, "درخواست تماس با شماره $phone دریافت و برای خانم صمدی ثبت شد.")
+            urgent(c, dao.command(id) ?: return, phone)
             return
         }
         process(c)
+    }
+
+    /** درخواست تماس فوری: ثبت، اعلان روی گوشی و گزارش به همکار */
+    suspend fun urgent(c: Context, cmd: Command, phone: String) {
+        val dao = AppDb.get(c).dao()
+        val name = dao.ordersNow().lastOrNull { normPhone(it.mobile) == phone || normPhone(it.landline) == phone }?.customer ?: ""
+        if (dao.tasksNow().none { it.phone == phone && it.status != "DONE" })
+            dao.addTask(CallTask(phone = phone, customer = name, note = cmd.text, urgent = true, created = cmd.time))
+        dao.updateCommand(cmd.copy(status = "DONE", intent = "call", data = "", result = "درخواست تماس ثبت شد"))
+        notifyUser(c, "📞 تماس فوری", "$name $phone\n${cmd.text}")
+        report(c, "درخواست تماس با شماره $phone دریافت و برای خانم صمدی ثبت شد.")
     }
 
     fun process(c: Context) {
@@ -102,6 +107,8 @@ class CommandWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p)
         if (!cfg.enabled) return Result.success()
         var retry = false
         for (cmd in dao.newCommands()) {
+            // دستوری که خانم صمدی در برنامه تأیید کرده؛ همان تشخیص قبلی اجرا می‌شود
+            if (cmd.data == "approved") { execute(cmd, cmd.intent, JSONObject()); continue }
             val forced = cmd.data == "forced"
             // دستور کهنه خودکار اجرا نمی‌شود
             if (!forced && System.currentTimeMillis() - cmd.time > 12 * 3600_000L) {
@@ -110,7 +117,7 @@ class CommandWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p)
             }
             val t = fixDigits(cmd.text).trim()
             val number = t.toIntOrNull()
-            if (!cfg.trial && (t.startsWith("جواب") || number != null)) { answer(cmd, t.removePrefix("جواب").trim(' ', ':'), number); continue }
+            if ((t.startsWith("جواب") || number != null) && (!cfg.trial || dao.waiting(cmd.time - 2 * 3600_000L) != null)) { answer(cmd, t.removePrefix("جواب").trim(' ', ':'), number); continue }
             if (!cfg.trial && dao.similar(cmd.text, cmd.time - 10 * 60_000L, cmd.id) > 0) {
                 dao.updateCommand(cmd.copy(status = "DONE", result = "تکراری"))
                 Commands.report(c, "همین پیام چند دقیقه پیش انجام شده؛ دوباره اجرا نشد."); continue
@@ -137,11 +144,24 @@ class CommandWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p)
         val c = applicationContext
         val db = AppDb.get(c)
         val dao = db.dao()
-        if (AssistantCfg(c).trial) {
+        if (tool == "request_call" && cmd.data == "approved") {
+            val phone = findPhone(cmd.text)
+            if (phone.isEmpty()) dao.updateCommand(cmd.copy(status = "FAILED", result = "شماره‌ای در پیام نبود"))
+            else Commands.urgent(c, cmd, phone)
+            return
+        }
+        if (AssistantCfg(c).trial && cmd.data != "approved") {
             dao.updateCommand(cmd.copy(status = "TRIAL", intent = tool, result = "حالت آزمایشی؛ تشخیص: ${tool.ifEmpty { "نامشخص" }} — چیزی اجرا نشد"))
             return
         }
         val base = Jal.fromMillis(cmd.time)
+        // سقف اجرای خودکار: بیش از ۵ تغییر در ۱۰ دقیقه یعنی چیزی درست نیست
+        if (cmd.data != "approved" && (tool == "cancel_order" || tool == "create_order") &&
+            dao.recentChanges(System.currentTimeMillis() - 10 * 60_000L) >= 5) {
+            dao.updateCommand(cmd.copy(status = "HELD", intent = tool, result = "تعداد دستورهای پشت‌سرهم زیاد بود؛ منتظر تصمیم شما"))
+            notifyUser(c, "دستورها متوقف شد", "بیش از ۵ تغییر در ۱۰ دقیقه. در 📥 بررسی کنید.")
+            return
+        }
         val intent = when (tool) { "cancel_order" -> "cancel"; "create_order" -> "register"; else -> tool }
         // تغییر داده و وضعیت دستور در یک تراکنش تا دوباره اجرا نشود
         val out = db.withTransaction {

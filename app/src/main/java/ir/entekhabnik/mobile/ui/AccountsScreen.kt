@@ -12,17 +12,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import ir.entekhabnik.mobile.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.text.NumberFormat
-import java.util.Locale
-
-private fun rial(n: Long): String = NumberFormat.getInstance(Locale.US).format(n)
 
 private class Field(val label: String, val initial: String = "", val options: List<String> = emptyList())
 private class Form(val title: String, val fields: List<Field>, val save: (List<String>) -> Unit)
@@ -43,6 +41,154 @@ private fun FormDialog(f: Form, close: () -> Unit) {
         dismissButton = { TextButton(onClick = close) { Text("انصراف") } })
 }
 
+private fun monthLabel(key: String): String =
+    key.substringAfter('/').toIntOrNull()?.let { MONTHS.getOrNull(it - 1) } ?: key
+
+private fun letters(n: Int) = (0 until n).map { i -> if (i < 26) ('A' + i).toString() else "A" + ('A' + i - 26) }
+
+/** برگهٔ هر نیرو مثل اکسل: کارها از A تا G، جمع‌ها در H تا J، پرداخت‌ها از K تا N */
+private fun staffSheet(a: Account, all: List<Entry>, tap: (List<Entry>) -> Unit): SheetData {
+    val mine = all.filter { it.person == a.name && it.kind != "VOID" }
+    val jobs = mine.filter { it.kind == "JOB" || it.kind == "MARK" }
+    val pays = mine.filter { it.kind == "PAY" }
+    val com = jobs.filter { it.kind == "JOB" }.sumOf { it.commission }
+    val paid = pays.sumOf { it.amount }
+    val rows = mutableListOf<SRow>()
+    rows.add(SRow(listOf("تاریخ", "مشتری", "آدرس", "مبلغ", "کمسیون", "موبایل", "ثابت", "", "بدهی کارگر(-) بدهی شرکت(+)", "", "تاریخ", "مشتری", "مسیر", "پرداخت یا واریز یا بدهی شرکت").map { txt(it, true, YELLOW) }))
+    rows.add(SRow(listOf(Cell(), Cell(), Cell(), Cell(), Cell(), Cell(), Cell(), numc(com), numc(paid - com, true), numc(paid))))
+    for (i in 0 until maxOf(jobs.size, pays.size)) {
+        val j = jobs.getOrNull(i); val p = pays.getOrNull(i)
+        val cells = MutableList(14) { Cell() }
+        var bg: Color? = null
+        if (j != null) {
+            if (j.kind == "MARK") {
+                for (k in 0..6) cells[k] = txt("", true, BLUE, Color.White)
+                cells[0] = txt("پایان", true, BLUE, Color.White); cells[1] = txt(j.customer.removePrefix("پایان ").removeSuffix(" ماه"), true, BLUE, Color.White)
+                cells[3] = numc(j.amount, true, BLUE, Color.White)
+            } else {
+                cells[0] = txt(j.date); cells[1] = txt(j.customer); cells[2] = txt(j.address); cells[3] = numc(j.amount); cells[4] = numc(j.commission)
+                cells[5] = txt(j.mobile); cells[6] = txt(j.landline); cells[8] = txt(j.note)
+                if (j.note.isNotBlank()) bg = ORANGE
+            }
+        }
+        if (p != null) { cells[10] = txt(p.date); cells[11] = txt(p.customer); cells[12] = txt(p.address); cells[13] = numc(p.amount) }
+        val entries = listOfNotNull(j?.takeIf { it.kind == "JOB" }, p)
+        rows.add(SRow(cells, bg, if (entries.isNotEmpty()) ({ tap(entries) }) else null))
+    }
+    return SheetData(letters(14), listOf(60, 110, 120, 90, 80, 100, 90, 90, 130, 90, 70, 160, 90, 110), rows)
+}
+
+private fun partnerSheet(a: Account, all: List<Entry>, ms: List<MonthSum>, tap: (List<Entry>) -> Unit): SheetData {
+    val nick = if (a.name == "روحی") "احمد" else a.name
+    val mine = all.filter { it.person == a.name && it.kind != "VOID" }
+    fun share(m: MonthSum) = if (a.name == "صمدی") m.samadi else m.rouhi
+    val left = mine.filter { it.kind == "PAID" }
+    // بدهی شرکت: ردیف‌های ثبت‌شده + سهم هر ماه از تنخواه (به‌روز و محاسبه‌شده)
+    class R(val label: String, val amount: Long, val entry: Entry?, val bg: Color?)
+    val right = mutableListOf<R>()
+    val shown = mutableSetOf<String>()
+    mine.filter { it.kind == "OWED" || it.kind == "SHARE" }.forEach { e ->
+        if (e.kind == "OWED") right.add(R(e.customer, e.amount, e, null))
+        else { shown.add(e.month); right.add(R(e.customer, ms.firstOrNull { it.month == e.month }?.let { share(it) } ?: 0L, null, LIGHT_BLUE)) }
+    }
+    ms.filter { it.month !in shown }.forEach { right.add(R(monthLabel(it.month), share(it), null, LIGHT_BLUE)) }
+    val paid = left.sumOf { it.amount }
+    val owed = right.sumOf { it.amount }
+    val rows = mutableListOf<SRow>()
+    rows.add(SRow(listOf(txt("تاریخ", true, YELLOW), txt("مشتری یا پرسنل", true, YELLOW), txt("مسیر یا ...", true, YELLOW), txt("پرداخت به $nick", true, YELLOW), Cell(),
+        txt("از بابت", true, YELLOW), txt("بدهی شرکت به $nick", true, YELLOW), Cell(), txt("جمع سود ماهانه ها", true, YELLOW), Cell(), numc(owed - paid, true, GREEN))))
+    val summary = mapOf(1 to numc(owed), 2 to Cell(), 3 to txt("جمع پرداختی و واریزی کارگران و مشتری ها و ...", true), 4 to numc(paid),
+        5 to Cell(), 6 to txt("بدهی شرکت به $nick", true), 7 to numc(paid - owed, true))
+    for (i in 0 until maxOf(left.size, right.size)) {
+        val l = left.getOrNull(i); val r = right.getOrNull(i)
+        val cells = MutableList(11) { Cell() }
+        if (l != null) { cells[0] = txt(l.date); cells[1] = txt(l.customer); cells[2] = txt(l.address); cells[3] = numc(l.amount) }
+        if (r != null) { cells[5] = txt(r.label, bg = r.bg); cells[6] = numc(r.amount, bg = r.bg) }
+        summary[i + 1]?.let { cells[8] = it }
+        val ents = listOfNotNull(l, r?.entry)
+        rows.add(SRow(cells, null, if (ents.isNotEmpty()) ({ tap(ents) }) else null))
+    }
+    return SheetData(letters(11), listOf(80, 150, 110, 110, 20, 130, 130, 20, 190, 20, 110), rows)
+}
+
+private fun customersSheet(all: List<Entry>, tap: (List<Entry>) -> Unit): SheetData {
+    val debts = all.filter { it.person == CUSTOMERS && it.kind == "DEBT" }
+    val rows = mutableListOf<SRow>()
+    rows.add(SRow(listOf("ماه", "تاریخ", "آدرس", "مشتری", "مبلغ", "پرسنل", "موبایل", "پیگیری", "تاریخ").map { txt(it, true, YELLOW) }))
+    debts.forEach { e -> rows.add(SRow(listOf(txt(e.note), txt(e.date), txt(e.customer), txt(e.address), numc(e.amount)), null) { tap(listOf(e)) }) }
+    while (rows.size < 7) rows.add(SRow(emptyList()))
+    rows.add(SRow(listOf(Cell(), Cell(), Cell(), Cell(), numc(debts.sumOf { it.amount }, true))))
+    return SheetData(letters(9), listOf(70, 90, 170, 110, 100, 90, 100, 90, 80), rows)
+}
+
+private fun personnelSheet(people: List<Account>, all: List<Entry>, ms: List<MonthSum>, bal: Map<String, Long>): SheetData {
+    val staff = people.filter { it.kind == "STAFF" }
+    val codes = all.filter { it.kind == "CODE" }.associate { it.person to it.customer }
+    val monthKeys = (all.filter { it.kind == "MROW" }.map { it.month } + ms.map { it.month }).distinct().sorted()
+    val blocks = monthKeys.map { m ->
+        val imp = all.filter { it.kind == "MROW" && it.month == m }
+        val extra = all.filter { it.kind == "JOB" && !it.imported && it.person.isNotEmpty() && it.month == m }.groupBy { it.person }
+        val lines = imp.map { Triple(it.person, it.amount, it.commission) } + extra.map { (p, l) -> Triple(p, l.sumOf { it.amount }, l.sumOf { it.commission }) }
+        m to lines
+    }
+    val head = mutableListOf("تعداد", "کد پیگیری", "پرسنل معرفی شده", "مبلغ", "")
+    blocks.forEach { (m, _) -> head.addAll(listOf("تعداد · ${monthLabel(m)}", "پرسنل معرفی شده", "مبلغ", "تقسیم بر چهار", "")) }
+    val n = maxOf(staff.size + 1, blocks.maxOfOrNull { it.second.size + 1 } ?: 0)
+    val rows = mutableListOf<SRow>(SRow(head.map { txt(it, true, YELLOW) }))
+    for (i in 0 until n) {
+        val cells = mutableListOf<Cell>()
+        if (i < staff.size) { cells += numc(i + 1L); cells += txt(codes[staff[i].name] ?: ""); cells += txt(staff[i].name); cells += numc(bal[staff[i].name] ?: 0L) }
+        else if (i == staff.size) { cells += Cell(); cells += Cell(); cells += txt("جمع", true, LIGHT_BLUE); cells += numc(staff.sumOf { bal[it.name] ?: 0L }, true, LIGHT_BLUE) }
+        else repeat(4) { cells += Cell() }
+        cells += Cell()
+        blocks.forEach { (_, lines) ->
+            when {
+                i < lines.size -> { cells += numc(i + 1L); cells += txt(lines[i].first); cells += numc(lines[i].second); cells += numc(lines[i].third) }
+                i == lines.size -> { cells += Cell(); cells += txt("جمع", true, LIGHT_BLUE); cells += numc(lines.sumOf { it.second }, true, LIGHT_BLUE); cells += numc(lines.sumOf { it.third }, true, LIGHT_BLUE) }
+                else -> repeat(4) { cells += Cell() }
+            }
+            cells += Cell()
+        }
+        rows.add(SRow(cells))
+    }
+    val widths = mutableListOf(50, 90, 140, 110, 20)
+    blocks.forEach { widths.addAll(listOf(95, 140, 110, 110, 20)) }
+    return SheetData(letters(widths.size), widths, rows)
+}
+
+private fun pettySheet(all: List<Entry>, ms: List<MonthSum>, tap: (List<Entry>) -> Unit): SheetData {
+    val rows = mutableListOf<SRow>()
+    ms.forEach { m ->
+        rows.add(SRow(listOf(txt("مجموع درآمد", true, YELLOW), txt("هزینه", true, YELLOW), txt("سود", true, YELLOW), numc(m.samadi, true, YELLOW))))
+        rows.add(SRow(listOf(numc(m.income, true), numc(m.expense, true), numc(m.profit, true), numc(m.rouhi, true))))
+        rows.add(SRow(emptyList()))
+        rows.add(SRow(listOf(txt("تعداد", true, LIGHT_BLUE), txt("شرح ${monthLabel(m.month)} ماه", true, LIGHT_BLUE), txt("", true, LIGHT_BLUE), txt("هزینه ها", true, LIGHT_BLUE))))
+        val ex = all.filter { it.kind == "EXPENSE" && it.month == m.month }
+        for (i in 0 until maxOf(ex.size, 2)) {
+            val e = ex.getOrNull(i)
+            rows.add(SRow(if (e == null) listOf(numc(i + 1L)) else listOf(numc(i + 1L), txt(e.customer), Cell(), numc(e.amount)), null, e?.let { x -> ({ tap(listOf(x)) }) }))
+        }
+        rows.add(SRow(listOf(Cell(), Cell(), txt("جمع کل", true, LIGHT_BLUE), numc(m.expense, true, LIGHT_BLUE))))
+        rows.add(SRow(emptyList()))
+    }
+    return SheetData(letters(4), listOf(110, 170, 120, 130), rows)
+}
+
+private fun totalSheet(partners: Pair<Long, Long>, cust: Long, staff: Long): SheetData {
+    val rows = listOf(
+        SRow(listOf(Cell(), txt("حساب احمد", true, LIGHT_BLUE), numc(partners.first, true, LIGHT_BLUE))),
+        SRow(listOf(Cell(), txt("حساب صمدی", true, LIGHT_BLUE), numc(partners.second, true, LIGHT_BLUE))),
+        SRow(listOf(Cell(), txt("جمع حساب", true, MID_BLUE), numc(partners.first + partners.second, true, MID_BLUE))),
+        SRow(emptyList()), SRow(emptyList()),
+        SRow(listOf(Cell(), txt("هزینه", true, GREEN), txt("هزینه", true, GREEN))),
+        SRow(listOf(Cell(), txt("حساب مشتریان", true, GREEN), numc(cust, true, GREEN))),
+        SRow(listOf(Cell(), txt("حساب پرسنل", true, GREEN), numc(staff, true, GREEN))),
+        SRow(listOf(Cell(), txt("جمع حساب", true, DARK_GREEN), numc(cust + staff, true, DARK_GREEN))),
+        SRow(listOf(Cell(), txt("مقایسه", true), numc(partners.first + partners.second - cust - staff, true)))
+    )
+    return SheetData(letters(3), listOf(40, 170, 150), rows)
+}
+
 @Composable
 fun AccountsScreen() {
     val ctx = LocalContext.current
@@ -50,13 +196,15 @@ fun AccountsScreen() {
     val dao = remember { AppDb.get(ctx).ledger() }
     val people by remember { dao.people() }.collectAsState(emptyList())
     val rows by remember { dao.rows() }.collectAsState(emptyList())
-    var open by remember { mutableStateOf<String?>(null) }
+    var tab by rememberSaveable { mutableStateOf(1) }
     var form by remember { mutableStateOf<Form?>(null) }
+    var picked by remember { mutableStateOf<List<Entry>>(emptyList()) }
     var start by remember { mutableIntStateOf(Ledger.start(ctx)) }
     LaunchedEffect(Unit) { Ledger.sync(ctx) }
     val ms = remember(rows) { months(rows) }
     val balances = remember(people, rows) { people.associate { it.name to balanceOf(it, rows, ms) } }
-    val staffNames = people.filter { it.kind == "STAFF" }.map { it.name }
+    val staffAccounts = people.filter { it.kind == "STAFF" }
+    val staffNames = staffAccounts.map { it.name }
     fun run(block: suspend () -> Unit) { scope.launch { block() } }
     fun money(s: String): Long = num(s).also { if (it <= 0) toast(ctx, "مبلغ درست نیست") }
 
@@ -66,6 +214,7 @@ fun AccountsScreen() {
                 val text = withContext(Dispatchers.IO) { ctx.contentResolver.openInputStream(uri)!!.bufferedReader().use { it.readText() } }
                 Ledger.import(ctx, text)
             } catch (e: Exception) { "فایل حساب معتبر نیست." }
+            start = Ledger.start(ctx)
             toast(ctx, msg)
         }
     }
@@ -74,130 +223,117 @@ fun AccountsScreen() {
         Field("پول دست چه کسی رسید", "روحی", PARTNERS + "هیچ‌کدام (مستقیم)"))) { v ->
         val a = money(v[0]); if (a > 0) run { Ledger.payment(ctx, person, a, v[1], v[2], v[3]) }
     }
-
     fun editForm(e: Entry) = Form("ردیف ${e.customer}", listOf(Field("پرسنل", e.person, staffNames), Field("مبلغ (ریال)", e.amount.toString()), Field("درصد", e.percent.toString()))) { v ->
         val a = num(v[1]); val p = num(v[2]).toInt()
         if (v[0].isNotEmpty() && a > 0 && p in 0..100) run { dao.update(e.copy(person = v[0], amount = a, percent = p, commission = a * p / 100, note = "")) }
         else toast(ctx, "پرسنل، مبلغ و درصد را کامل کنید")
     }
 
-    BackHandler(open != null) { open = null }
-    val person = people.firstOrNull { it.name == open }
+    val fixed = listOf("⚙ عملیات", "حساب کل", "حساب مشتریان", "حساب پرسنل و ماهانه", "تنخواه", "روحی", "صمدی")
+    val titles = fixed + staffNames
+    val sel = tab.coerceIn(0, titles.size - 1)
+    val partnerSum = Pair(balances["روحی"] ?: 0L, balances["صمدی"] ?: 0L)
+    val custSum = balances[CUSTOMERS] ?: 0L
+    val staffSum = staffAccounts.sumOf { balances[it.name] ?: 0L }
 
-    LazyColumn(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (person == null) {
-            val partners = people.filter { it.kind == "PARTNER" }.sumOf { balances[it.name] ?: 0L }
-            val others = people.filter { it.kind != "PARTNER" }.sumOf { balances[it.name] ?: 0L }
-            item {
-                Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(10.dp)) {
-                        Text("حساب کل", style = MaterialTheme.typography.titleLarge)
-                        Text("جمع حساب شریک‌ها: ${rial(partners)}")
-                        Text("پرسنل + مشتریان: ${rial(others)}")
-                        Text(if (partners == others) "✓ حساب‌ها می‌خواند" else "⚠️ اختلاف: ${rial(partners - others)}")
-                        Text(if (start == 0) "افزودن خودکار از «ثبت‌شده‌ها»: خاموش" else "افزودن خودکار از تاریخ ${start / 10000}/${start / 100 % 100}/${start % 100}")
-                    }
-                }
-            }
-            item {
-                Column {
-                    if (rows.none { it.imported }) Button(onClick = { picker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) { Text("📥 ورود حساب‌های فعلی (فایل json)") }
-                    Row {
-                        TextButton(onClick = { form = Form("شروع افزودن خودکار", listOf(Field("اولین تاریخی که در اکسل ثبت نشده", Jal.today().toString()))) { v ->
-                            val d = Jal.parse(v[0])
-                            if (d == null) toast(ctx, "تاریخ درست نیست") else { Ledger.setStart(ctx, d); start = d.key; run { Ledger.sync(ctx) } }
-                        } }) { Text("تاریخ شروع") }
-                        TextButton(onClick = { run { Ledger.sync(ctx, true) } }) { Text("ثبت کارهای امروز") }
-                    }
-                    Row {
-                        TextButton(onClick = { form = Form("نفر جدید", listOf(Field("نام و نام خانوادگی"), Field("درصد کمیسیون", "25"))) { v ->
-                            val n = v[0].trim(); val p = num(v[1]).toInt()
-                            if (n.isEmpty() || p !in 0..100 || people.any { normFa(it.name) == normFa(n) }) toast(ctx, "نام تکراری یا ناقص است")
-                            else run { Ledger.addPerson(ctx, n, p) }
-                        } }) { Text("➕ نفر جدید") }
-                        TextButton(onClick = { form = Form("هزینهٔ شرکت", listOf(Field("شرح"), Field("مبلغ (ریال)"), Field("پرداخت‌کننده", "روحی", PARTNERS))) { v ->
-                            val a = money(v[1]); if (a > 0) run { Ledger.expense(ctx, v[0], a, v[2]) }
-                        } }) { Text("هزینه") }
-                        TextButton(onClick = { form = Form("واریز بین شریک‌ها", listOf(Field("از", "صمدی", PARTNERS), Field("به", "روحی", PARTNERS), Field("مبلغ (ریال)"))) { v ->
-                            val a = money(v[2]); if (a > 0 && v[0] != v[1]) run { Ledger.transfer(ctx, v[0], v[1], a) }
-                        } }) { Text("واریز شریک") }
-                    }
-                    if (staffNames.isNotEmpty()) TextButton(onClick = { form = Form("بدهی مشتری", listOf(Field("نام مشتری"), Field("پرسنل", staffNames[0], staffNames), Field("مبلغ (ریال)"))) { v ->
-                        val a = money(v[2]); if (a > 0) run { Ledger.debt(ctx, v[0], v[1], a) }
-                    } }) { Text("ثبت بدهی مشتری") }
-                }
-            }
-            val pending = rows.filter { it.kind == "JOB" && !it.imported && (it.person.isEmpty() || it.amount == 0L) }
-            if (pending.isNotEmpty()) {
-                item { Text("نیازمند تکمیل (${pending.size})", style = MaterialTheme.typography.titleMedium) }
-                items(pending, key = { "p${it.id}" }) { e ->
-                    Card(Modifier.fillMaxWidth().clickable { form = editForm(e) }) {
-                        Text("${e.date} — ${e.customer}، ${e.address}\n${e.person.ifEmpty { e.note }}${if (e.amount == 0L) " — مبلغ وارد نشده" else ""}", Modifier.padding(10.dp))
-                    }
-                }
-            }
-            items(people, key = { it.name }) { a ->
-                val b = balances[a.name] ?: 0L
-                Card(Modifier.fillMaxWidth().clickable { open = a.name }) {
-                    Column(Modifier.padding(10.dp)) {
-                        Text(a.name, style = MaterialTheme.typography.titleMedium)
-                        Text(when {
-                            a.kind == "PARTNER" -> if (b >= 0) "طلب از شرکت: ${rial(b)}" else "بدهی به شرکت: ${rial(-b)}"
-                            a.kind == "CUSTOMERS" -> "جمع بدهی: ${rial(b)}"
-                            b == 0L -> "صفر"
-                            b > 0 -> "بدهی کارگر: ${rial(b)}"
-                            else -> "بدهی شرکت: ${rial(-b)}"
-                        })
-                    }
-                }
-            }
-            if (ms.isNotEmpty()) item { Text("سود ماهانه (تنخواه)", style = MaterialTheme.typography.titleMedium) }
-            items(ms, key = { it.month }) { m ->
-                Text("${m.month} ${MONTHS.getOrElse(m.month.substringAfter('/').toInt() - 1) { "" }}\nکمیسیون ${rial(m.income)} − هزینه ${rial(m.expense)} = سود ${rial(m.profit)}\nروحی ${rial(m.rouhi)} | صمدی ${rial(m.samadi)}")
-            }
-        } else {
-            val mine = rows.filter { it.person == person.name && it.kind != "VOID" }
-            item {
-                Column {
-                    TextButton(onClick = { open = null }) { Text("‹ همهٔ حساب‌ها") }
-                    Text(person.name, style = MaterialTheme.typography.titleLarge)
-                    Text("مانده: ${rial(balances[person.name] ?: 0L)}")
-                    if (person.kind == "STAFF") {
-                        Text("جمع کمیسیون: ${rial(mine.filter { it.kind == "JOB" }.sumOf { it.commission })} | جمع واریز: ${rial(mine.filter { it.kind == "PAY" }.sumOf { it.amount })}")
-                        Row {
-                            TextButton(onClick = { form = payForm(person.name) }) { Text("پرداخت / دریافت") }
-                            TextButton(onClick = { form = Form("کار جدید — ${person.name}", listOf(Field("تاریخ", Jal.today().toString()), Field("مشتری"), Field("آدرس"), Field("مبلغ (ریال)"), Field("درصد", person.percent.toString()))) { v ->
-                                val d = Jal.parse(v[0]); val a = money(v[3]); val p = num(v[4]).toInt()
-                                if (d != null && a > 0 && p in 0..100) run { dao.add(Entry(person = person.name, kind = "JOB", date = shortDate(d), month = monthKey(d), customer = v[1], address = v[2], amount = a, percent = p, commission = a * p / 100)) }
-                                else toast(ctx, "تاریخ، مبلغ یا درصد درست نیست")
-                            } }) { Text("کار دستی") }
+    Column(Modifier.fillMaxSize()) {
+        ScrollableTabRow(selectedTabIndex = sel, edgePadding = 4.dp) {
+            titles.forEachIndexed { i, t -> Tab(selected = sel == i, onClick = { tab = i }, text = { Text(t) }) }
+        }
+        when {
+            sel == 0 -> {
+                LazyColumn(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item {
+                        Card(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(10.dp)) {
+                                Text(if (partnerSum.first + partnerSum.second == custSum + staffSum) "✓ حساب‌ها می‌خواند" else "⚠️ اختلاف: ${fmt(partnerSum.first + partnerSum.second - custSum - staffSum)}")
+                                Tick("افزودن خودکار از «ثبت‌شده‌ها»", start != 0) { on ->
+                                    if (on) { val t = Jal.today(); Ledger.setStart(ctx, t); start = t.key; run { Ledger.sync(ctx) } }
+                                    else { Ledger.disable(ctx); start = 0 }
+                                }
+                                Text(if (start == 0) "خاموش؛ کارهای ثبت‌شده به حساب نمی‌روند." else "روشن؛ کارهای از تاریخ ${start / 10000}/${start / 100 % 100}/${start % 100} به بعد، پس از گذشتن روز کار، به حساب هر نیرو می‌روند.")
+                            }
                         }
                     }
-                }
-            }
-            val titles = mapOf("JOB" to "کارها", "MARK" to "کارها", "PAY" to "پرداخت / واریز / بدهی شرکت", "OWED" to "بدهی شرکت به ${person.name}", "PAID" to "پرداخت به ${person.name}", "DEBT" to "بدهی مشتریان")
-            mine.groupBy { titles[it.kind] ?: "" }.forEach { (title, list) ->
-                item { Text(title, style = MaterialTheme.typography.titleMedium) }
-                items(list, key = { it.id }) { e ->
-                    Card(Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(8.dp)) {
-                            if (e.kind == "MARK") Text("— ${e.customer}: ${rial(e.amount)} —")
-                            else {
-                                Text(listOf(e.date, e.customer, e.address).filter { it.isNotBlank() }.joinToString(" | "))
-                                Text("مبلغ ${rial(e.amount)}" + if (e.kind == "JOB") " | کمیسیون ${rial(e.commission)}" else "")
-                                val extra = listOf(e.mobile, e.landline, e.note).filter { it.isNotBlank() }.joinToString(" | ")
-                                if (extra.isNotEmpty()) Text(extra)
+                    item {
+                        Column {
+                            if (rows.none { it.imported }) Button(onClick = { picker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) { Text("📥 ورود حساب‌های فعلی (فایل json)") }
+                            Row {
+                                TextButton(onClick = { form = Form("شروع افزودن خودکار", listOf(Field("اولین تاریخی که در اکسل ثبت نشده", Jal.today().toString()))) { v ->
+                                    val d = Jal.parse(v[0])
+                                    if (d == null) toast(ctx, "تاریخ درست نیست") else { Ledger.setStart(ctx, d); start = d.key; run { Ledger.sync(ctx) } }
+                                } }) { Text("تاریخ شروع") }
+                                TextButton(onClick = { run { Ledger.sync(ctx, true) } }) { Text("ثبت کارهای امروز") }
                             }
                             Row {
-                                if (e.kind == "DEBT") TextButton(onClick = { form = Form("وصول ${e.customer}", listOf(Field("دریافت‌کننده", "روحی", PARTNERS))) { v -> run { Ledger.settle(ctx, e, v[0]) } } }) { Text("وصول شد") }
-                                if (!e.imported && e.kind == "JOB") TextButton(onClick = { form = editForm(e) }) { Text("اصلاح") }
-                                if (!e.imported && e.link != "settle") TextButton(onClick = { form = Form("این ردیف حذف شود؟", emptyList()) { run { Ledger.remove(ctx, e) } } }) { Text("حذف") }
+                                TextButton(onClick = { form = Form("نفر جدید", listOf(Field("نام و نام خانوادگی"), Field("درصد کمیسیون", "25"))) { v ->
+                                    val n = v[0].trim(); val p = num(v[1]).toInt()
+                                    if (n.isEmpty() || p !in 0..100 || people.any { normFa(it.name) == normFa(n) }) toast(ctx, "نام تکراری یا ناقص است")
+                                    else run { Ledger.addPerson(ctx, n, p) }
+                                } }) { Text("➕ نفر جدید") }
+                                TextButton(onClick = { form = Form("هزینهٔ شرکت", listOf(Field("شرح"), Field("مبلغ (ریال)"), Field("پرداخت‌کننده", "روحی", PARTNERS))) { v ->
+                                    val a = money(v[1]); if (a > 0) run { Ledger.expense(ctx, v[0], a, v[2]) }
+                                } }) { Text("هزینه") }
+                                TextButton(onClick = { form = Form("واریز بین شریک‌ها", listOf(Field("از", "صمدی", PARTNERS), Field("به", "روحی", PARTNERS), Field("مبلغ (ریال)"))) { v ->
+                                    val a = money(v[2]); if (a > 0 && v[0] != v[1]) run { Ledger.transfer(ctx, v[0], v[1], a) }
+                                } }) { Text("واریز شریک") }
+                            }
+                            if (staffNames.isNotEmpty()) TextButton(onClick = { form = Form("بدهی مشتری", listOf(Field("نام مشتری"), Field("پرسنل", staffNames[0], staffNames), Field("مبلغ (ریال)"))) { v ->
+                                val a = money(v[2]); if (a > 0) run { Ledger.debt(ctx, v[0], v[1], a) }
+                            } }) { Text("ثبت بدهی مشتری") }
+                        }
+                    }
+                    val pending = rows.filter { it.kind == "JOB" && !it.imported && (it.person.isEmpty() || it.amount == 0L) }
+                    if (pending.isNotEmpty()) {
+                        item { Text("نیازمند تکمیل (${pending.size})", style = MaterialTheme.typography.titleMedium) }
+                        items(pending, key = { "p${it.id}" }) { e ->
+                            Card(Modifier.fillMaxWidth().clickable { form = editForm(e) }) {
+                                Text("${e.date} — ${e.customer}، ${e.address}\n${e.person.ifEmpty { e.note }}${if (e.amount == 0L) " — مبلغ وارد نشده" else ""}", Modifier.padding(10.dp))
                             }
                         }
                     }
+                }
+            }
+            else -> {
+                val name = titles[sel]
+                val tap: (List<Entry>) -> Unit = { picked = it }
+                val sheet = when (name) {
+                    "حساب کل" -> totalSheet(partnerSum, custSum, staffSum)
+                    "حساب مشتریان" -> customersSheet(rows, tap)
+                    "حساب پرسنل و ماهانه" -> personnelSheet(people, rows, ms, balances)
+                    "تنخواه" -> pettySheet(rows, ms, tap)
+                    "روحی", "صمدی" -> people.firstOrNull { it.name == name }?.let { partnerSheet(it, rows, ms, tap) }
+                    else -> staffAccounts.firstOrNull { it.name == name }?.let { staffSheet(it, rows, tap) }
+                }
+                Column(Modifier.fillMaxSize()) {
+                    if (sel >= fixed.size) Row {
+                        TextButton(onClick = { form = payForm(name) }) { Text("پرداخت / دریافت") }
+                        TextButton(onClick = { form = Form("کار دستی — $name", listOf(Field("تاریخ", Jal.today().toString()), Field("مشتری"), Field("آدرس"), Field("مبلغ (ریال)"), Field("درصد", (staffAccounts.firstOrNull { it.name == name }?.percent ?: 25).toString()))) { v ->
+                            val d = Jal.parse(v[0]); val a = money(v[3]); val p = num(v[4]).toInt()
+                            if (d != null && a > 0 && p in 0..100) run { dao.add(Entry(person = name, kind = "JOB", date = shortDate(d), month = monthKey(d), customer = v[1], address = v[2], amount = a, percent = p, commission = a * p / 100)) }
+                            else toast(ctx, "تاریخ، مبلغ یا درصد درست نیست")
+                        } }) { Text("کار دستی") }
+                    }
+                    if (sheet != null) SheetGrid(sheet, Modifier.weight(1f))
                 }
             }
         }
     }
+
+    if (picked.isNotEmpty()) AlertDialog(onDismissRequest = { picked = emptyList() }, title = { Text("ردیف انتخاب‌شده") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                picked.forEach { e ->
+                    Text(listOf(e.date, e.customer, e.address, fmt(e.amount)).filter { it.isNotBlank() }.joinToString(" | "))
+                    Row {
+                        if (e.imported) Text("ردیف اکسل است؛ دست‌نخورده می‌ماند.")
+                        if (e.kind == "DEBT") TextButton(onClick = { picked = emptyList(); form = Form("وصول ${e.customer}", listOf(Field("دریافت‌کننده", "روحی", PARTNERS))) { v -> run { Ledger.settle(ctx, e, v[0]) } } }) { Text("وصول شد") }
+                        if (!e.imported && e.kind == "JOB") TextButton(onClick = { picked = emptyList(); form = editForm(e) }) { Text("اصلاح") }
+                        if (!e.imported && e.link != "settle") TextButton(onClick = { picked = emptyList(); form = Form("این ردیف حذف شود؟", emptyList()) { run { Ledger.remove(ctx, e) } } }) { Text("حذف") }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { picked = emptyList() }) { Text("بستن") } })
     form?.let { f -> FormDialog(f) { form = null } }
 }

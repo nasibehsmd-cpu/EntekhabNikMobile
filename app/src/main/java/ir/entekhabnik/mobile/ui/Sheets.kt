@@ -1,0 +1,98 @@
+package ir.entekhabnik.mobile.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import java.text.NumberFormat
+import java.util.Locale
+
+/** سلول جدول؛ text برای نمایش و raw برای کپی (عدد بدون جداکننده) */
+class Cell(val text: String = "", val raw: String = text, val bold: Boolean = false, val bg: Color? = null, val fg: Color? = null)
+
+class SRow(val cells: List<Cell>, val bg: Color? = null, val onTap: (() -> Unit)? = null)
+
+class SheetData(val letters: List<String>, val widths: List<Int>, val rows: List<SRow>)
+
+fun fmt(n: Long): String = NumberFormat.getInstance(Locale.US).format(n)
+fun txt(s: String, bold: Boolean = false, bg: Color? = null, fg: Color? = null) = Cell(s, s, bold, bg, fg)
+fun numc(n: Long, bold: Boolean = false, bg: Color? = null, fg: Color? = null) = Cell(fmt(n), n.toString(), bold, bg, fg)
+
+val YELLOW = Color(0xFFFFFF00)
+val BLUE = Color(0xFF2F5597)
+val LIGHT_BLUE = Color(0xFFB4C7E7)
+val MID_BLUE = Color(0xFF8EA9DB)
+val GREEN = Color(0xFF92D050)
+val DARK_GREEN = Color(0xFF00B050)
+val ORANGE = Color(0xFFFCE4D6)
+val GRAY = Color(0xFFEDEDED)
+
+/** جدول شبیه اکسل: ستون‌های A، B، ... از راست، اسکرول افقی، متن قابل انتخاب و دکمهٔ کپی کل جدول */
+@Composable
+fun SheetGrid(sh: SheetData, modifier: Modifier = Modifier) {
+    val clip = LocalClipboardManager.current
+    val ctx = LocalContext.current
+    val line = Color(0xFFB0B0B0)
+    val total = (sh.widths.sum() + 40).dp
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        Column(modifier) {
+            TextButton(onClick = {
+                clip.setText(AnnotatedString(sh.rows.joinToString("\n") { r -> r.cells.joinToString("\t") { it.raw } }))
+                toast(ctx, "جدول کپی شد؛ در اکسل Paste کنید")
+            }) { Text("📋 کپی کل جدول") }
+            Box(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
+                SelectionContainer {
+                    LazyColumn(Modifier.width(total)) {
+                        item {
+                            Row {
+                                Box(Modifier.width(40.dp).height(26.dp).background(GRAY).border(0.5.dp, line))
+                                sh.letters.forEachIndexed { i, l ->
+                                    Box(Modifier.width(sh.widths[i].dp).height(26.dp).background(GRAY).border(0.5.dp, line), contentAlignment = Alignment.Center) {
+                                        Text(l, fontSize = 12.sp, color = Color.DarkGray)
+                                    }
+                                }
+                            }
+                        }
+                        itemsIndexed(sh.rows) { i, r ->
+                            Row {
+                                Box(Modifier.width(40.dp).height(34.dp).background(GRAY).border(0.5.dp, line)
+                                    .then(if (r.onTap != null) Modifier.clickable { r.onTap.invoke() } else Modifier), contentAlignment = Alignment.Center) {
+                                    Text("${i + 1}", fontSize = 11.sp, color = if (r.onTap != null) Color(0xFF1F6FEB) else Color.DarkGray)
+                                }
+                                sh.widths.forEachIndexed { k, w ->
+                                    val c = r.cells.getOrNull(k) ?: Cell()
+                                    Box(Modifier.width(w.dp).height(34.dp).background(c.bg ?: r.bg ?: Color.White).border(0.5.dp, line).padding(horizontal = 4.dp),
+                                        contentAlignment = Alignment.CenterStart) {
+                                        Text(c.text, fontSize = 12.sp, fontWeight = if (c.bold) FontWeight.Bold else FontWeight.Normal,
+                                            color = c.fg ?: Color.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

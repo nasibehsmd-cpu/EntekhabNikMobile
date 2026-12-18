@@ -296,6 +296,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         dao.updateCommand(cmd.copy(status = "NEW", data = "forced")); Commands.process(ctx)
     }
 
+    fun approveTrial(cmd: Command) = viewModelScope.launch {
+        dao.updateCommand(cmd.copy(status = "NEW", data = "approved")); Commands.process(ctx)
+    }
+
     fun callStarted(t: CallTask) = viewModelScope.launch { dao.updateTask(t.copy(calledAt = System.currentTimeMillis())) }
 
     fun callResult(t: CallTask, result: String, answered: Boolean) = viewModelScope.launch {

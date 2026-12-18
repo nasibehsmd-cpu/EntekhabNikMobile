@@ -1,6 +1,13 @@
 package ir.entekhabnik.mobile.ui
 
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.speech.RecognizerIntent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -30,6 +37,14 @@ fun AssistantScreen(vm: AppViewModel) {
     var token by remember { mutableStateOf(saved.second) }
     var setup by remember { mutableStateOf(saved.second.isEmpty()) }
     var input by remember { mutableStateOf("") }
+    val micCtx = LocalContext.current
+    // تشخیص گفتار سیستم اندروید؛ متن گفته‌شده فقط در کادر می‌آید و تا «ارسال» نزنید اجرا نمی‌شود
+    val mic = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        if (r.resultCode == Activity.RESULT_OK) {
+            val said = r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
+            if (said.isNotBlank()) input = if (input.isBlank()) said else "$input $said"
+        }
+    }
     var out by remember { mutableStateOf("مثلاً: سفارش‌های احمدی را نشان بده") }
     var busy by remember { mutableStateOf(false) }
     var choices by remember { mutableStateOf(listOf<Pair<String, () -> Unit>>()) }
@@ -152,7 +167,16 @@ fun AssistantScreen(vm: AppViewModel) {
             OutlinedTextField(value = token, onValueChange = { token = it }, label = { Text("توکن برنامه") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
             Button(onClick = { saveAi(ctx, url, token); setup = false }) { Text("ذخیره") }
         } else TextButton(onClick = { setup = true }) { Text("تنظیم اتصال") }
-        CField(value = input, onValueChange = { input = it }, label = { Text("درخواست کامل را بنویس") }, modifier = Modifier.fillMaxWidth())
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            CField(value = input, onValueChange = { input = it }, label = { Text("درخواست کامل را بنویس یا بگو") }, modifier = Modifier.weight(1f))
+            FilledIconButton(onClick = {
+                val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fa-IR")
+                    .putExtra(RecognizerIntent.EXTRA_PROMPT, "بفرمایید")
+                try { mic.launch(i) } catch (e: ActivityNotFoundException) { toast(micCtx, "تشخیص گفتار روی این گوشی نصب نیست (برنامهٔ Google)") }
+            }, modifier = Modifier.size(56.dp)) { Text("🎤") }
+        }
         Button(onClick = { send() }, enabled = !busy && input.isNotBlank() && orders.size >= 0) { Text("ارسال") }
         Text(out)
         choices.forEach { (label, act) -> OutlinedButton(onClick = act, modifier = Modifier.fillMaxWidth()) { Text(label) } }
