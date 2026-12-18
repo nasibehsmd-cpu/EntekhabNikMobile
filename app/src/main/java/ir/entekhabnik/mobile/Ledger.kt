@@ -3,6 +3,10 @@ package ir.entekhabnik.mobile
 import android.content.Context
 import androidx.room.*
 import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import java.util.concurrent.TimeUnit
 import androidx.work.WorkerParameters
 import kotlinx.coroutines.flow.Flow
 import org.json.JSONObject
@@ -27,7 +31,8 @@ data class Entry(
     val amount: Long = 0, val commission: Long = 0, val percent: Int = 25,
     val mobile: String = "", val landline: String = "", val note: String = "",
     val link: String = "",          // o|سفارش|تاریخ| برای ردیف خودکار، g|... برای ردیف‌های جفت
-    val imported: Boolean = false   // ردیف‌های اکسل دست‌نخورده می‌مانند
+    val imported: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val color: Int = 0   // رنگ ردیف (ARGB)؛ صفر = بدون رنگ
 )
 
 @Dao
@@ -37,7 +42,7 @@ interface LedgerDao {
     @Query("SELECT * FROM ledger_rows ORDER BY id") fun rows(): Flow<List<Entry>>
     @Query("SELECT * FROM ledger_rows ORDER BY id") suspend fun rowsNow(): List<Entry>
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun addPerson(a: Account)
-    @Insert suspend fun add(e: Entry)
+    @Insert suspend fun add(e: Entry): Long
     @Update suspend fun update(e: Entry)
     @Query("UPDATE ledger_rows SET kind = 'VOID' WHERE link = :link AND imported = 0") suspend fun voidLink(link: String)
     @Query("DELETE FROM ledger_people") suspend fun clearPeople()
@@ -148,7 +153,7 @@ object Ledger {
             val staff = db.dao().staffNow()
             val known = staff + accounts.filter { a -> staff.none { normFa(it.name) == normFa(a.name) } }.map { Staff(it.name, "") }
             val today = Jal.today()
-            val hm = (sp(c).getString("dayTime", "10:00") ?: "10:00").split(":")
+            val hm = time(c).split(":")
             val timeReached = System.currentTimeMillis() >= Jal.toMillisAt(today, hm.getOrNull(0)?.toIntOrNull() ?: 10, hm.getOrNull(1)?.toIntOrNull() ?: 0)
             var open = sp(c).getInt("ledgerOpen", 0).let { if (it == 0) start / 100 else it }
             val orders = db.dao().ordersNow().sortedBy { Jal.base(it.month, it.day)?.key ?: 0 }
@@ -220,6 +225,32 @@ object Ledger {
         }
     }
 
+    /** درج ردیف تازه در جای دلخواه همان فهرست */
+    suspend fun insertAt(c: Context, sib: List<Entry>, index: Int, blank: Entry) {
+        val db = AppDb.get(c)
+        db.withTransaction {
+            val l = db.ledger()
+            val id = l.add(blank)
+            val ids = (sib.map { it.id } + id).sorted()
+            val order = sib.toMutableList()
+            order.add(index.coerceIn(0, order.size), blank.copy(id = id))
+            order.forEachIndexed { i, e -> if (e.id != ids[i]) l.update(e.copy(id = ids[i])) }
+        }
+    }
+
+    /** ساعت انتقال کارهای «ثبت‌شده‌ها» به حساب؛ جدا از ساعت یادآورها */
+    fun time(c: Context): String = sp(c).getString("ledgerTime", "10:00") ?: "10:00"
+    fun setTime(c: Context, t: String) { sp(c).edit().putString("ledgerTime", t).apply(); scheduleNext(c) }
+    fun scheduleNext(c: Context) {
+        val hm = time(c).split(":")
+        val h = hm.getOrNull(0)?.toIntOrNull() ?: 10; val m = hm.getOrNull(1)?.toIntOrNull() ?: 0
+        val today = Jal.today()
+        var at = Jal.toMillisAt(today, h, m)
+        if (at <= System.currentTimeMillis() + 30_000) at = Jal.toMillisAt(Jal.addDays(today, 1), h, m)
+        WorkManager.getInstance(c).enqueueUniqueWork("enik-ledger-at", ExistingWorkPolicy.REPLACE,
+            OneTimeWorkRequestBuilder<LedgerWorker>().setInitialDelay(at - System.currentTimeMillis(), TimeUnit.MILLISECONDS).build())
+    }
+
     /** ویرایش یک سلول؛ مبلغ ردیف‌های جفت‌شده با هم عوض می‌شود */
     suspend fun edit(c: Context, old: Entry, new: Entry) {
         val db = AppDb.get(c)
@@ -246,6 +277,8 @@ object Ledger {
             val g = group(); val d = shortDate(today())
             db.ledger().add(Entry(person = person, kind = "PAY", date = d, customer = desc, address = route, amount = amount, link = g))
             if (partner in PARTNERS) db.ledger().add(Entry(person = partner, kind = "PAID", date = d, customer = desc, address = route, amount = amount, link = g))
+            // پول به حساب مشتریان رفته (هنوز دست مشتری یا نزد شرکت نیست): بدهی مشتری ثبت می‌شود
+            else if (partner == CUSTOMERS) db.ledger().add(Entry(person = CUSTOMERS, kind = "DEBT", note = MONTHS[today().m - 1], date = d, customer = desc, address = route, amount = amount, link = g))
         }
     }
 
@@ -291,5 +324,5 @@ object Ledger {
 }
 
 class LedgerWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
-    override suspend fun doWork(): Result { Ledger.sync(applicationContext); return Result.success() }
+    override suspend fun doWork(): Result { Ledger.sync(applicationContext); Ledger.scheduleNext(applicationContext); return Result.success() }
 }

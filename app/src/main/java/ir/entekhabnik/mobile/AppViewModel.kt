@@ -287,6 +287,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     init {
         watch(); kickOutbox(ctx)
         viewModelScope.launch { Ledger.sync(ctx) }
+        Ledger.scheduleNext(ctx)
         WorkManager.getInstance(ctx).enqueueUniquePeriodicWork("enik-ledger-1h", ExistingPeriodicWorkPolicy.KEEP,
             PeriodicWorkRequestBuilder<LedgerWorker>(1, TimeUnit.HOURS).build())
     }
@@ -442,7 +443,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             root.put("tasks", JSONArray(dao.tasksNow().map { JSONObject().put("phone", it.phone).put("customer", it.customer).put("note", it.note).put("urgent", it.urgent).put("status", it.status).put("result", it.result).put("created", it.created).put("calledAt", it.calledAt).put("doneAt", it.doneAt) }))
             val ledger = AppDb.get(ctx).ledger()
             root.put("accounts", JSONArray(ledger.peopleNow().map { JSONObject().put("name", it.name).put("kind", it.kind).put("percent", it.percent) }))
-            root.put("entries", JSONArray(ledger.rowsNow().map { JSONObject().put("person", it.person).put("kind", it.kind).put("date", it.date).put("month", it.month).put("customer", it.customer).put("address", it.address).put("amount", it.amount).put("commission", it.commission).put("percent", it.percent).put("mobile", it.mobile).put("landline", it.landline).put("note", it.note).put("link", it.link).put("imported", it.imported) }))
+            root.put("entries", JSONArray(ledger.rowsNow().map { JSONObject().put("person", it.person).put("kind", it.kind).put("date", it.date).put("month", it.month).put("customer", it.customer).put("address", it.address).put("amount", it.amount).put("commission", it.commission).put("percent", it.percent).put("mobile", it.mobile).put("landline", it.landline).put("note", it.note).put("link", it.link).put("imported", it.imported).put("color", it.color) }))
             for (file in listOf("enik", "enik-cmd")) {
                 val j = JSONObject()
                 ctx.getSharedPreferences(file, 0).all.forEach { (k, v) ->
@@ -486,7 +487,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 items("entries")?.let { l ->
                     ledger.clearRows()
-                    l.forEach { ledger.add(Entry(person = it.getString("person"), kind = it.getString("kind"), date = it.optString("date"), month = it.optString("month"), customer = it.optString("customer"), address = it.optString("address"), amount = it.optLong("amount"), commission = it.optLong("commission"), percent = it.optInt("percent", 25), mobile = it.optString("mobile"), landline = it.optString("landline"), note = it.optString("note"), link = it.optString("link"), imported = it.optBoolean("imported"))) }
+                    l.forEach { ledger.add(Entry(person = it.getString("person"), kind = it.getString("kind"), date = it.optString("date"), month = it.optString("month"), customer = it.optString("customer"), address = it.optString("address"), amount = it.optLong("amount"), commission = it.optLong("commission"), percent = it.optInt("percent", 25), mobile = it.optString("mobile"), landline = it.optString("landline"), note = it.optString("note"), link = it.optString("link"), imported = it.optBoolean("imported"), color = it.optInt("color"))) }
                 }
                 items("replies")?.let { l ->
                     dao.clearReplies()

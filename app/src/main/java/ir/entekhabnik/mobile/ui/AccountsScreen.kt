@@ -5,6 +5,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -38,7 +40,7 @@ private fun FormDialog(f: Form, close: () -> Unit) {
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { f.save(values.toList()); close() }) { Text("ثبت") } },
+        confirmButton = { TextButton(onClick = { f.save(values.toList()); close() }) { Text(if (f.fields.isEmpty()) "حذف" else "ثبت") } },
         dismissButton = { TextButton(onClick = close) { Text("انصراف") } })
 }
 
@@ -49,6 +51,11 @@ private fun letters(n: Int) = (0 until n).map { i -> if (i < 26) ('A' + i).toStr
 
 /** برگهٔ هر نیرو مثل اکسل: کارها از A تا G، جمع‌ها در H تا J، پرداخت‌ها از K تا N */
 typealias Ed = (Entry, (Entry) -> Entry) -> Unit
+
+/** رنگ‌های اصلی ردیف */
+private val PALETTE = listOf(0xFFFFC7CE, 0xFFF8CBAD, 0xFFFFFF99, 0xFFC6E0B4, 0xFFBDD7EE, 0xFFD9C3F0, 0xFFD9D9D9).map { it.toInt() }
+
+private fun Cell.tint(e: Entry?): Cell = if (e != null && e.color != 0 && bg == null) withBg(Color(e.color)) else this
 
 private fun amountEdit(e: Entry, v: String): Entry {
     val a = num(v)
@@ -93,7 +100,9 @@ private fun staffSheet(a: Account, all: List<Entry>, ed: Ed, tap: (List<Entry>) 
             cells[12] = txt(p.address).edit { v -> ed(p) { it.copy(address = v) } }
             cells[13] = numc(p.amount).edit { v -> ed(p) { it.copy(amount = num(v)) } }
         }
-        val entries = listOfNotNull(j?.takeIf { it.kind == "JOB" }, p)
+        for (k in 0..8) cells[k] = cells[k].tint(j)
+        for (k in 10..13) cells[k] = cells[k].tint(p)
+        val entries = listOfNotNull(j, p)
         rows.add(SRow(cells, bg, if (entries.isNotEmpty()) ({ tap(entries) }) else null))
     }
     return SheetData(letters(14), listOf(60, 110, 120, 90, 80, 100, 90, 90, 130, 90, 70, 160, 90, 110), rows)
@@ -135,6 +144,8 @@ private fun partnerSheet(a: Account, all: List<Entry>, ms: List<MonthSum>, ed: E
             cells[6] = numc(r.amount, bg = r.bg).let { c -> if (en != null) c.edit { v -> ed(en) { it.copy(amount = num(v)) } } else c }
         }
         summary[i + 1]?.let { cells[8] = it }
+        for (k in 0..3) cells[k] = cells[k].tint(l)
+        for (k in 5..6) cells[k] = cells[k].tint(r?.entry)
         val ents = listOfNotNull(l, r?.entry)
         rows.add(SRow(cells, null, if (ents.isNotEmpty()) ({ tap(ents) }) else null))
     }
@@ -149,7 +160,7 @@ private fun customersSheet(all: List<Entry>, ed: Ed, tap: (List<Entry>) -> Unit)
         rows.add(SRow(listOf(
             txt(e.note).edit { v -> ed(e) { it.copy(note = v) } }, txt(e.date).edit { v -> ed(e) { it.copy(date = v) } },
             txt(e.customer).edit { v -> ed(e) { it.copy(customer = v) } }, txt(e.address).edit { v -> ed(e) { it.copy(address = v) } },
-            numc(e.amount).edit { v -> ed(e) { it.copy(amount = num(v)) } }), null) { tap(listOf(e)) })
+            numc(e.amount).edit { v -> ed(e) { it.copy(amount = num(v)) } }).map { it.tint(e) }, null) { tap(listOf(e)) })
     }
     while (rows.size < 7) rows.add(SRow(emptyList()))
     rows.add(SRow(listOf(Cell(), Cell(), Cell(), Cell(), numc(debts.sumOf { it.amount }, true))))
@@ -201,7 +212,7 @@ private fun pettySheet(all: List<Entry>, ms: List<MonthSum>, ed: Ed, tap: (List<
         val ex = all.filter { it.kind == "EXPENSE" && it.month == m.month }
         for (i in 0 until maxOf(ex.size, 2)) {
             val e = ex.getOrNull(i)
-            rows.add(SRow(if (e == null) listOf(numc(i + 1L)) else listOf(numc(i + 1L), txt(e.customer).edit { v -> ed(e) { it.copy(customer = v) } }, Cell(), numc(e.amount).edit { v -> ed(e) { it.copy(amount = num(v)) } }), null, e?.let { x -> ({ tap(listOf(x)) }) }))
+            rows.add(SRow(if (e == null) listOf(numc(i + 1L)) else listOf(numc(i + 1L), txt(e.customer).edit { v -> ed(e) { it.copy(customer = v) } }, Cell(), numc(e.amount).edit { v -> ed(e) { it.copy(amount = num(v)) } }).map { it.tint(e) }, null, e?.let { x -> ({ tap(listOf(x)) }) }))
         }
         rows.add(SRow(listOf(Cell(), Cell(), txt("جمع کل", true, LIGHT_BLUE), numc(m.expense, true, LIGHT_BLUE))))
         rows.add(SRow(emptyList()))
@@ -250,8 +261,17 @@ fun AccountsScreen() {
             picked = picked.map { if (it.id == e.id) it.copy(id = newId) else it }
         }
     }
+    fun insertRow(e: Entry, below: Boolean) {
+        val sib = rows.filter { it.person == e.person && it.kind != "VOID" && side(it) == side(e) }
+        val i = sib.indexOfFirst { it.id == e.id }
+        if (i < 0) return
+        val kind = when (e.kind) { "MARK" -> "JOB"; "SHARE" -> "OWED"; else -> e.kind }
+        val blank = Entry(person = e.person, kind = kind, month = if (kind == "JOB") e.month.ifEmpty { monthKey(Jal.today()) } else e.month, percent = e.percent)
+        scope.launch { Ledger.insertAt(ctx, sib, if (below) i + 1 else i, blank); picked = emptyList() }
+    }
     val ed: Ed = { e, f -> scope.launch { Ledger.edit(ctx, e, f(e)) } }
     var start by remember { mutableIntStateOf(Ledger.start(ctx)) }
+    var ltime by remember { mutableStateOf(Ledger.time(ctx)) }
     LaunchedEffect(Unit) { Ledger.sync(ctx) }
     val ms = remember(rows) { months(rows) }
     val balances = remember(people, rows) { people.associate { it.name to balanceOf(it, rows, ms) } }
@@ -272,7 +292,7 @@ fun AccountsScreen() {
     }
 
     fun payForm(person: String) = Form("پرداخت / دریافت — $person", listOf(Field("مبلغ (ریال)"), Field("شرح", "واریز_$person"), Field("مسیر", "به شرکت"),
-        Field("پول دست چه کسی رسید", "روحی", PARTNERS + "هیچ‌کدام (مستقیم)"))) { v ->
+        Field("پول به کجا رفت", "روحی", PARTNERS + listOf(CUSTOMERS, "هیچ‌کدام (مستقیم)")))) { v ->
         val a = money(v[0]); if (a > 0) run { Ledger.payment(ctx, person, a, v[1], v[2], v[3]) }
     }
     fun editForm(e: Entry) = Form("ردیف ${e.customer}", listOf(Field("پرسنل", e.person, staffNames), Field("مبلغ (ریال)", e.amount.toString()), Field("درصد", e.percent.toString()))) { v ->
@@ -303,7 +323,7 @@ fun AccountsScreen() {
                                     if (on) { val t = Jal.today(); Ledger.setStart(ctx, t); start = t.key; run { Ledger.sync(ctx) } }
                                     else { Ledger.disable(ctx); start = 0 }
                                 }
-                                Text(if (start == 0) "خاموش؛ کارهای ثبت‌شده به حساب نمی‌روند." else "روشن؛ کارهای از تاریخ ${start / 10000}/${start / 100 % 100}/${start % 100} به بعد، پس از گذشتن روز کار، به حساب هر نیرو می‌روند.")
+                                Text(if (start == 0) "خاموش؛ کارهای ثبت‌شده به حساب نمی‌روند." else "روشن؛ کارهای از تاریخ ${start / 10000}/${start / 100 % 100}/${start % 100} به بعد، در روز کار و ساعت $ltime، به حساب هر نیرو می‌روند.")
                             }
                         }
                     }
@@ -316,6 +336,12 @@ fun AccountsScreen() {
                                     if (d == null) toast(ctx, "تاریخ درست نیست") else { Ledger.setStart(ctx, d); start = d.key; run { Ledger.sync(ctx) } }
                                 } }) { Text("تاریخ شروع") }
                                 TextButton(onClick = { run { Ledger.sync(ctx, true) } }) { Text("ثبت کارهای امروز") }
+                                TextButton(onClick = { form = Form("ساعت انتقال کارها به حساب", listOf(Field("ساعت (مثلاً 21:30)", ltime))) { v ->
+                                    val t = fixDigits(v[0]).trim()
+                                    val p = t.split(":")
+                                    if (p.size == 2 && p[0].toIntOrNull() in 0..23 && p[1].toIntOrNull() in 0..59) { Ledger.setTime(ctx, "%02d:%02d".format(p[0].toInt(), p[1].toInt())); ltime = Ledger.time(ctx) }
+                                    else toast(ctx, "ساعت درست نیست")
+                                } }) { Text("ساعت انتقال: $ltime") }
                             }
                             Row {
                                 TextButton(onClick = { form = Form("نفر جدید", listOf(Field("نام و نام خانوادگی"), Field("درصد کمیسیون", "25"))) { v ->
@@ -394,16 +420,28 @@ fun AccountsScreen() {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 picked.forEach { e ->
                     Text(listOf(e.date, e.customer, e.address, fmt(e.amount)).filter { it.isNotBlank() }.joinToString(" | "))
+                    Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Text("رنگ:")
+                        Box(Modifier.padding(horizontal = 3.dp).size(30.dp).border(1.dp, Color.Gray).clickable { scope.launch { dao.update(e.copy(color = 0)); picked = picked.map { if (it.id == e.id) it.copy(color = 0) else it } } }, contentAlignment = androidx.compose.ui.Alignment.Center) { Text("✕") }
+                        PALETTE.forEach { c ->
+                            Box(Modifier.padding(horizontal = 3.dp).size(30.dp).background(Color(c)).border(1.dp, if (e.color == c) Color.Black else Color.Gray)
+                                .clickable { scope.launch { dao.update(e.copy(color = c)); picked = picked.map { if (it.id == e.id) it.copy(color = c) else it } } })
+                        }
+                    }
+                    Row {
+                        TextButton(onClick = { insertRow(e, false) }) { Text("➕ درج بالا") }
+                        TextButton(onClick = { insertRow(e, true) }) { Text("➕ درج پایین") }
+                    }
                     Row {
                         TextButton(onClick = { moveRow(e, "top") }) { Text("⏫ اول") }
                         TextButton(onClick = { moveRow(e, "up") }) { Text("⬆") }
                         TextButton(onClick = { moveRow(e, "down") }) { Text("⬇") }
                         TextButton(onClick = { moveRow(e, "bottom") }) { Text("⏬ آخر") }
                     }
-                    Row {
+                    Row(Modifier.horizontalScroll(rememberScrollState())) {
                         if (e.kind == "DEBT") TextButton(onClick = { picked = emptyList(); form = Form("وصول ${e.customer}", listOf(Field("دریافت‌کننده", "روحی", PARTNERS))) { v -> run { Ledger.settle(ctx, e, v[0]) } } }) { Text("وصول شد") }
                         if (e.kind == "JOB") TextButton(onClick = { picked = emptyList(); form = editForm(e) }) { Text("اصلاح") }
-                        if (e.link != "settle") TextButton(onClick = { picked = emptyList(); form = Form("این ردیف حذف شود؟", emptyList()) { run { Ledger.remove(ctx, e) } } }) { Text("حذف") }
+                        TextButton(onClick = { picked = emptyList(); form = Form("این ردیف حذف شود؟", emptyList()) { run { Ledger.remove(ctx, e) } } }) { Text("🗑 حذف ردیف", color = MaterialTheme.colorScheme.error) }
                     }
                 }
             }

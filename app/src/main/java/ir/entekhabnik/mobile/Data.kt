@@ -137,7 +137,7 @@ interface AppDao {
     @Query("UPDATE replies SET handled = 1 WHERE id = :id") suspend fun handleReply(id: Long)
 }
 
-@Database(entities = [Order::class, Reply::class, Staff::class, Command::class, CallTask::class, Outbox::class, Account::class, Entry::class], version = 7, exportSchema = false)
+@Database(entities = [Order::class, Reply::class, Staff::class, Command::class, CallTask::class, Outbox::class, Account::class, Entry::class], version = 8, exportSchema = false)
 abstract class AppDb : RoomDatabase() {
     abstract fun dao(): AppDao
     abstract fun ledger(): LedgerDao
@@ -182,6 +182,10 @@ abstract class AppDb : RoomDatabase() {
                     override fun migrate(db: SupportSQLiteDatabase) {
                         db.execSQL("CREATE TABLE IF NOT EXISTS `ledger_people` (`name` TEXT NOT NULL, `kind` TEXT NOT NULL, `percent` INTEGER NOT NULL, PRIMARY KEY(`name`))")
                         db.execSQL("CREATE TABLE IF NOT EXISTS `ledger_rows` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `person` TEXT NOT NULL, `kind` TEXT NOT NULL, `date` TEXT NOT NULL, `month` TEXT NOT NULL, `customer` TEXT NOT NULL, `address` TEXT NOT NULL, `amount` INTEGER NOT NULL, `commission` INTEGER NOT NULL, `percent` INTEGER NOT NULL, `mobile` TEXT NOT NULL, `landline` TEXT NOT NULL, `note` TEXT NOT NULL, `link` TEXT NOT NULL, `imported` INTEGER NOT NULL)")
+                    }
+                }, object : Migration(7, 8) {
+                    override fun migrate(db: SupportSQLiteDatabase) {
+                        db.execSQL("ALTER TABLE ledger_rows ADD COLUMN color INTEGER NOT NULL DEFAULT 0")
                     }
                 })
                 .build().also { inst = it }

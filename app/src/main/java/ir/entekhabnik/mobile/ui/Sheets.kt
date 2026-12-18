@@ -38,6 +38,7 @@ import java.util.Locale
 class Cell(val text: String = "", val raw: String = text, val bold: Boolean = false, val bg: Color? = null, val fg: Color? = null,
            val onEdit: ((String) -> Unit)? = null) {
     fun edit(f: (String) -> Unit) = Cell(text, raw, bold, bg, fg, f)
+    fun withBg(c: Color) = Cell(text, raw, bold, c, fg, onEdit)
 }
 
 class SRow(val cells: List<Cell>, val bg: Color? = null, val onTap: (() -> Unit)? = null)
