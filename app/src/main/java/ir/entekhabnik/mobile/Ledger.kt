@@ -69,6 +69,14 @@ fun balanceOf(a: Account, rows: List<Entry>, ms: List<MonthSum>): Long {
     }
 }
 
+fun parseDate(s: String): JDate? {
+    val m = Regex("^(\\d{2,4})[/-](\\d{1,2})[/-](\\d{1,2})$").find(fixDigits(s).trim()) ?: return null
+    var y = m.groupValues[1].toInt()
+    if (y < 100) y += 1400 else if (y < 1000) y += 1000
+    val mo = m.groupValues[2].toInt(); val d = m.groupValues[3].toInt()
+    return if (mo in 1..12 && d in 1..31) JDate(y, mo, d) else null
+}
+
 fun monthKey(d: JDate) = "%d/%02d".format(java.util.Locale.US, d.y, d.m)
 fun shortDate(d: JDate) = "${d.y % 1000}/${d.m}/${d.d}"
 
@@ -76,7 +84,12 @@ object Ledger {
     private fun sp(c: Context) = c.getSharedPreferences("enik", 0)
     /** کارهای از این تاریخ به بعد از «ثبت‌شده‌ها» وارد حساب می‌شوند؛ صفر = هنوز خاموش */
     fun start(c: Context) = sp(c).getInt("ledgerStart", 0)
-    fun setStart(c: Context, d: JDate) { sp(c).edit().putInt("ledgerStart", d.key).apply() }
+    fun setStart(c: Context, d: JDate) {
+        val e = sp(c).edit().putInt("ledgerStart", d.key)
+        val open = sp(c).getInt("ledgerOpen", 0)
+        if (open == 0 || d.key / 100 < open) e.putInt("ledgerOpen", d.key / 100)   // ماه باز حساب
+        e.apply()
+    }
     fun disable(c: Context) { sp(c).edit().putInt("ledgerStart", 0).apply() }
 
     /** ورود یک‌بارهٔ حساب‌ها از فایل ساخته‌شده از اکسل */
@@ -108,7 +121,22 @@ object Ledger {
         }
     }
 
-    /** کارهای انجام‌شدهٔ «ثبت‌شده‌ها» را یک بار به حساب هر نیرو اضافه می‌کند؛ لغوشده‌ها برمی‌گردند */
+    /** پایان ماه: برای هر نیرو ردیف «پایان X ماه» با جمع مبلغ کارهای همان ماه */
+    private suspend fun closeMonth(l: LedgerDao, ym: Int, accounts: List<Account>) {
+        val month = "%d/%02d".format(java.util.Locale.US, ym / 100, ym % 100)
+        val all = l.rowsNow()
+        for (a in accounts) {
+            val mine = all.filter { it.person == a.name && (it.kind == "JOB" || it.kind == "MARK") }
+            val tail = mine.takeLastWhile { it.kind == "JOB" }
+            if (tail.isEmpty()) continue
+            l.add(Entry(person = a.name, kind = "MARK", month = month, customer = "پایان ${MONTHS.getOrElse(ym % 100 - 1) { "" }} ماه", amount = tail.sumOf { it.amount }))
+        }
+    }
+
+    /**
+     * کارهای «ثبت‌شده‌ها» هم‌ساعت با ارسال یادآورها (ساعت تنظیم‌شده) در همان روز کار به حساب می‌روند؛
+     * لغوشده‌ها برمی‌گردند؛ با تمام‌شدن ماه ردیف «پایان … ماه» ساخته می‌شود.
+     */
     suspend fun sync(c: Context, includeToday: Boolean = false) {
         val start = start(c)
         if (start == 0) return
@@ -120,13 +148,18 @@ object Ledger {
             val staff = db.dao().staffNow()
             val known = staff + accounts.filter { a -> staff.none { normFa(it.name) == normFa(a.name) } }.map { Staff(it.name, "") }
             val today = Jal.today()
-            for (o in db.dao().ordersNow()) {
+            val hm = (sp(c).getString("dayTime", "10:00") ?: "10:00").split(":")
+            val timeReached = System.currentTimeMillis() >= Jal.toMillisAt(today, hm.getOrNull(0)?.toIntOrNull() ?: 10, hm.getOrNull(1)?.toIntOrNull() ?: 0)
+            var open = sp(c).getInt("ledgerOpen", 0).let { if (it == 0) start / 100 else it }
+            val orders = db.dao().ordersNow().sortedBy { Jal.base(it.month, it.day)?.key ?: 0 }
+            for (o in orders) {
                 val d = Jal.base(o.month, o.day) ?: continue
                 val link = "o|${o.id}|${d.key}|"
                 val posted = rows.filter { it.link == link }
                 if (o.cancelled) { if (posted.any { it.kind == "JOB" }) l.voidLink(link); continue }
-                val done = d.key < today.key || (includeToday && d.key == today.key)
+                val done = d.key < today.key || (d.key == today.key && (includeToday || timeReached))
                 if (!o.registered || d.key < start || !done || posted.isNotEmpty()) continue
+                if (d.key / 100 > open) { closeMonth(l, open, accounts); open = d.key / 100 }
                 val (found, unknown) = assignedStaff(o.staff, known)
                 val names = found.map { s -> accounts.firstOrNull { normFa(it.name) == normFa(s.name) }?.name ?: s.name }
                 val single = names.size + unknown.size == 1
@@ -135,13 +168,66 @@ object Ledger {
                 for (n in names) {
                     val pct = accounts.firstOrNull { it.name == n }?.percent ?: 25
                     if (accounts.none { it.name == n }) l.addPerson(Account(n, "STAFF"))
-                    // برای چند نیرو مبلغ هرکدام جدا وارد می‌شود
                     val amount = if (single) o.amount else 0L
                     l.add(base.copy(person = n, amount = amount, percent = pct, commission = amount * pct / 100))
                 }
                 for (u in unknown) l.add(base.copy(amount = if (single) o.amount else 0L, note = "نام ناشناس: $u"))
                 if (names.isEmpty() && unknown.isEmpty()) l.add(base.copy(amount = o.amount, note = "بدون پرسنل"))
             }
+            if (today.key / 100 > open) { closeMonth(l, open, accounts); open = today.key / 100 }
+            sp(c).edit().putInt("ledgerOpen", open).apply()
+        }
+    }
+
+    /** چسباندن چند ردیف از اکسل (ستون‌ها با Tab جدا شده‌اند) */
+    suspend fun paste(c: Context, kind: String, person: String, text: String, percent: Int): Int {
+        val db = AppDb.get(c)
+        var n = 0
+        db.withTransaction {
+            for (line in text.split('\n')) {
+                val col = line.trimEnd('\r').split('\t').map { it.trim() }
+                if (col.all { it.isEmpty() }) continue
+                fun at(i: Int) = col.getOrElse(i) { "" }
+                fun money(i: Int): Long? = at(i).takeIf { s -> fixDigits(s).any { it.isDigit() } }?.let { num(it) }
+                val t = Jal.today()
+                val e: Entry? = when (kind) {
+                    "JOBS" -> money(3)?.let { a ->
+                        val d = parseDate(at(0))
+                        Entry(person = person, kind = "JOB", date = at(0), month = monthKey(d ?: t), customer = at(1), address = at(2), amount = a,
+                            percent = percent, commission = money(4) ?: (a * percent / 100), mobile = at(5), landline = at(6), note = at(7))
+                    }
+                    "PAYS" -> money(3)?.let { Entry(person = person, kind = "PAY", date = at(0), customer = at(1), address = at(2), amount = it) }
+                    "PAID" -> money(3)?.let { Entry(person = person, kind = "PAID", date = at(0), customer = at(1), address = at(2), amount = it) }
+                    "OWED" -> money(1)?.let { Entry(person = person, kind = "OWED", customer = at(0), amount = it) }
+                    "DEBTS" -> money(4)?.let { Entry(person = CUSTOMERS, kind = "DEBT", note = at(0), date = at(1), customer = at(2), address = at(3), amount = it) }
+                    else -> null
+                }
+                if (e != null) { db.ledger().add(e); n++ }
+            }
+        }
+        return n
+    }
+
+    /** جابه‌جایی ردیف در فهرست هم‌دسته؛ محتوا بین شناسه‌های همان فهرست جابه‌جا می‌شود */
+    suspend fun move(c: Context, sib: List<Entry>, from: Int, to: Int) {
+        if (from == to || from !in sib.indices || to !in sib.indices) return
+        val db = AppDb.get(c)
+        db.withTransaction {
+            val ids = sib.map { it.id }
+            val order = sib.toMutableList()
+            order.add(to, order.removeAt(from))
+            order.forEachIndexed { i, e -> if (e.id != ids[i]) db.ledger().update(e.copy(id = ids[i])) }
+        }
+    }
+
+    /** ویرایش یک سلول؛ مبلغ ردیف‌های جفت‌شده با هم عوض می‌شود */
+    suspend fun edit(c: Context, old: Entry, new: Entry) {
+        val db = AppDb.get(c)
+        db.withTransaction {
+            val l = db.ledger()
+            l.update(new)
+            if (old.link.startsWith("g|") && old.amount != new.amount)
+                l.rowsNow().filter { it.link == old.link && it.id != old.id && it.kind != "VOID" && it.kind != "JOB" }.forEach { l.update(it.copy(amount = new.amount)) }
         }
     }
 
@@ -199,7 +285,6 @@ object Ledger {
     }
 
     suspend fun remove(c: Context, e: Entry) {
-        if (e.imported) return
         val l = AppDb.get(c).ledger()
         if (e.link.startsWith("g|")) l.voidLink(e.link) else l.update(e.copy(kind = "VOID"))
     }

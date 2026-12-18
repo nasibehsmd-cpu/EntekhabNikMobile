@@ -8,6 +8,7 @@ import androidx.work.WorkerParameters
 class DayBeforeWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
     override suspend fun doWork(): Result {
         val c = applicationContext
+        Ledger.sync(c)
         val sp = c.getSharedPreferences("enik", Context.MODE_PRIVATE)
         if (!sp.getBoolean("dayOn", false)) return Result.success()
         val tpl = sp.getString("dayTpl", DEF_DAY) ?: DEF_DAY

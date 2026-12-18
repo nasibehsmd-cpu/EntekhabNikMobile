@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -47,7 +48,15 @@ private fun monthLabel(key: String): String =
 private fun letters(n: Int) = (0 until n).map { i -> if (i < 26) ('A' + i).toString() else "A" + ('A' + i - 26) }
 
 /** برگهٔ هر نیرو مثل اکسل: کارها از A تا G، جمع‌ها در H تا J، پرداخت‌ها از K تا N */
-private fun staffSheet(a: Account, all: List<Entry>, tap: (List<Entry>) -> Unit): SheetData {
+typealias Ed = (Entry, (Entry) -> Entry) -> Unit
+
+private fun amountEdit(e: Entry, v: String): Entry {
+    val a = num(v)
+    val auto = e.commission == e.amount * e.percent / 100
+    return e.copy(amount = a, commission = if (auto) a * e.percent / 100 else e.commission)
+}
+
+private fun staffSheet(a: Account, all: List<Entry>, ed: Ed, tap: (List<Entry>) -> Unit): SheetData {
     val mine = all.filter { it.person == a.name && it.kind != "VOID" }
     val jobs = mine.filter { it.kind == "JOB" || it.kind == "MARK" }
     val pays = mine.filter { it.kind == "PAY" }
@@ -63,22 +72,34 @@ private fun staffSheet(a: Account, all: List<Entry>, tap: (List<Entry>) -> Unit)
         if (j != null) {
             if (j.kind == "MARK") {
                 for (k in 0..6) cells[k] = txt("", true, BLUE, Color.White)
-                cells[0] = txt("پایان", true, BLUE, Color.White); cells[1] = txt(j.customer.removePrefix("پایان ").removeSuffix(" ماه"), true, BLUE, Color.White)
-                cells[3] = numc(j.amount, true, BLUE, Color.White)
+                cells[0] = txt("پایان", true, BLUE, Color.White)
+                cells[1] = txt(j.customer.removePrefix("پایان ").removeSuffix(" ماه"), true, BLUE, Color.White).edit { v -> ed(j) { it.copy(customer = "پایان $v ماه") } }
+                cells[3] = numc(j.amount, true, BLUE, Color.White).edit { v -> ed(j) { it.copy(amount = num(v)) } }
             } else {
-                cells[0] = txt(j.date); cells[1] = txt(j.customer); cells[2] = txt(j.address); cells[3] = numc(j.amount); cells[4] = numc(j.commission)
-                cells[5] = txt(j.mobile); cells[6] = txt(j.landline); cells[8] = txt(j.note)
+                cells[0] = txt(j.date).edit { v -> ed(j) { it.copy(date = v, month = if (it.imported) it.month else (parseDate(v)?.let { d -> monthKey(d) } ?: it.month)) } }
+                cells[1] = txt(j.customer).edit { v -> ed(j) { it.copy(customer = v) } }
+                cells[2] = txt(j.address).edit { v -> ed(j) { it.copy(address = v) } }
+                cells[3] = numc(j.amount).edit { v -> ed(j) { amountEdit(it, v) } }
+                cells[4] = numc(j.commission).edit { v -> ed(j) { it.copy(commission = num(v)) } }
+                cells[5] = txt(j.mobile).edit { v -> ed(j) { it.copy(mobile = v) } }
+                cells[6] = txt(j.landline).edit { v -> ed(j) { it.copy(landline = v) } }
+                cells[8] = txt(j.note).edit { v -> ed(j) { it.copy(note = v) } }
                 if (j.note.isNotBlank()) bg = ORANGE
             }
         }
-        if (p != null) { cells[10] = txt(p.date); cells[11] = txt(p.customer); cells[12] = txt(p.address); cells[13] = numc(p.amount) }
+        if (p != null) {
+            cells[10] = txt(p.date).edit { v -> ed(p) { it.copy(date = v) } }
+            cells[11] = txt(p.customer).edit { v -> ed(p) { it.copy(customer = v) } }
+            cells[12] = txt(p.address).edit { v -> ed(p) { it.copy(address = v) } }
+            cells[13] = numc(p.amount).edit { v -> ed(p) { it.copy(amount = num(v)) } }
+        }
         val entries = listOfNotNull(j?.takeIf { it.kind == "JOB" }, p)
         rows.add(SRow(cells, bg, if (entries.isNotEmpty()) ({ tap(entries) }) else null))
     }
     return SheetData(letters(14), listOf(60, 110, 120, 90, 80, 100, 90, 90, 130, 90, 70, 160, 90, 110), rows)
 }
 
-private fun partnerSheet(a: Account, all: List<Entry>, ms: List<MonthSum>, tap: (List<Entry>) -> Unit): SheetData {
+private fun partnerSheet(a: Account, all: List<Entry>, ms: List<MonthSum>, ed: Ed, tap: (List<Entry>) -> Unit): SheetData {
     val nick = if (a.name == "روحی") "احمد" else a.name
     val mine = all.filter { it.person == a.name && it.kind != "VOID" }
     fun share(m: MonthSum) = if (a.name == "صمدی") m.samadi else m.rouhi
@@ -102,8 +123,17 @@ private fun partnerSheet(a: Account, all: List<Entry>, ms: List<MonthSum>, tap: 
     for (i in 0 until maxOf(left.size, right.size)) {
         val l = left.getOrNull(i); val r = right.getOrNull(i)
         val cells = MutableList(11) { Cell() }
-        if (l != null) { cells[0] = txt(l.date); cells[1] = txt(l.customer); cells[2] = txt(l.address); cells[3] = numc(l.amount) }
-        if (r != null) { cells[5] = txt(r.label, bg = r.bg); cells[6] = numc(r.amount, bg = r.bg) }
+        if (l != null) {
+            cells[0] = txt(l.date).edit { v -> ed(l) { it.copy(date = v) } }
+            cells[1] = txt(l.customer).edit { v -> ed(l) { it.copy(customer = v) } }
+            cells[2] = txt(l.address).edit { v -> ed(l) { it.copy(address = v) } }
+            cells[3] = numc(l.amount).edit { v -> ed(l) { it.copy(amount = num(v)) } }
+        }
+        if (r != null) {
+            val en = r.entry
+            cells[5] = txt(r.label, bg = r.bg).let { c -> if (en != null) c.edit { v -> ed(en) { it.copy(customer = v) } } else c }
+            cells[6] = numc(r.amount, bg = r.bg).let { c -> if (en != null) c.edit { v -> ed(en) { it.copy(amount = num(v)) } } else c }
+        }
         summary[i + 1]?.let { cells[8] = it }
         val ents = listOfNotNull(l, r?.entry)
         rows.add(SRow(cells, null, if (ents.isNotEmpty()) ({ tap(ents) }) else null))
@@ -111,17 +141,22 @@ private fun partnerSheet(a: Account, all: List<Entry>, ms: List<MonthSum>, tap: 
     return SheetData(letters(11), listOf(80, 150, 110, 110, 20, 130, 130, 20, 190, 20, 110), rows)
 }
 
-private fun customersSheet(all: List<Entry>, tap: (List<Entry>) -> Unit): SheetData {
+private fun customersSheet(all: List<Entry>, ed: Ed, tap: (List<Entry>) -> Unit): SheetData {
     val debts = all.filter { it.person == CUSTOMERS && it.kind == "DEBT" }
     val rows = mutableListOf<SRow>()
     rows.add(SRow(listOf("ماه", "تاریخ", "آدرس", "مشتری", "مبلغ", "پرسنل", "موبایل", "پیگیری", "تاریخ").map { txt(it, true, YELLOW) }))
-    debts.forEach { e -> rows.add(SRow(listOf(txt(e.note), txt(e.date), txt(e.customer), txt(e.address), numc(e.amount)), null) { tap(listOf(e)) }) }
+    debts.forEach { e ->
+        rows.add(SRow(listOf(
+            txt(e.note).edit { v -> ed(e) { it.copy(note = v) } }, txt(e.date).edit { v -> ed(e) { it.copy(date = v) } },
+            txt(e.customer).edit { v -> ed(e) { it.copy(customer = v) } }, txt(e.address).edit { v -> ed(e) { it.copy(address = v) } },
+            numc(e.amount).edit { v -> ed(e) { it.copy(amount = num(v)) } }), null) { tap(listOf(e)) })
+    }
     while (rows.size < 7) rows.add(SRow(emptyList()))
     rows.add(SRow(listOf(Cell(), Cell(), Cell(), Cell(), numc(debts.sumOf { it.amount }, true))))
     return SheetData(letters(9), listOf(70, 90, 170, 110, 100, 90, 100, 90, 80), rows)
 }
 
-private fun personnelSheet(people: List<Account>, all: List<Entry>, ms: List<MonthSum>, bal: Map<String, Long>): SheetData {
+private fun personnelSheet(people: List<Account>, all: List<Entry>, ms: List<MonthSum>, bal: Map<String, Long>, setCode: (String, String) -> Unit): SheetData {
     val staff = people.filter { it.kind == "STAFF" }
     val codes = all.filter { it.kind == "CODE" }.associate { it.person to it.customer }
     val monthKeys = (all.filter { it.kind == "MROW" }.map { it.month } + ms.map { it.month }).distinct().sorted()
@@ -137,7 +172,7 @@ private fun personnelSheet(people: List<Account>, all: List<Entry>, ms: List<Mon
     val rows = mutableListOf<SRow>(SRow(head.map { txt(it, true, YELLOW) }))
     for (i in 0 until n) {
         val cells = mutableListOf<Cell>()
-        if (i < staff.size) { cells += numc(i + 1L); cells += txt(codes[staff[i].name] ?: ""); cells += txt(staff[i].name); cells += numc(bal[staff[i].name] ?: 0L) }
+        if (i < staff.size) { cells += numc(i + 1L); cells += txt(codes[staff[i].name] ?: "").edit { v -> setCode(staff[i].name, v) }; cells += txt(staff[i].name); cells += numc(bal[staff[i].name] ?: 0L) }
         else if (i == staff.size) { cells += Cell(); cells += Cell(); cells += txt("جمع", true, LIGHT_BLUE); cells += numc(staff.sumOf { bal[it.name] ?: 0L }, true, LIGHT_BLUE) }
         else repeat(4) { cells += Cell() }
         cells += Cell()
@@ -156,7 +191,7 @@ private fun personnelSheet(people: List<Account>, all: List<Entry>, ms: List<Mon
     return SheetData(letters(widths.size), widths, rows)
 }
 
-private fun pettySheet(all: List<Entry>, ms: List<MonthSum>, tap: (List<Entry>) -> Unit): SheetData {
+private fun pettySheet(all: List<Entry>, ms: List<MonthSum>, ed: Ed, tap: (List<Entry>) -> Unit): SheetData {
     val rows = mutableListOf<SRow>()
     ms.forEach { m ->
         rows.add(SRow(listOf(txt("مجموع درآمد", true, YELLOW), txt("هزینه", true, YELLOW), txt("سود", true, YELLOW), numc(m.samadi, true, YELLOW))))
@@ -166,7 +201,7 @@ private fun pettySheet(all: List<Entry>, ms: List<MonthSum>, tap: (List<Entry>) 
         val ex = all.filter { it.kind == "EXPENSE" && it.month == m.month }
         for (i in 0 until maxOf(ex.size, 2)) {
             val e = ex.getOrNull(i)
-            rows.add(SRow(if (e == null) listOf(numc(i + 1L)) else listOf(numc(i + 1L), txt(e.customer), Cell(), numc(e.amount)), null, e?.let { x -> ({ tap(listOf(x)) }) }))
+            rows.add(SRow(if (e == null) listOf(numc(i + 1L)) else listOf(numc(i + 1L), txt(e.customer).edit { v -> ed(e) { it.copy(customer = v) } }, Cell(), numc(e.amount).edit { v -> ed(e) { it.copy(amount = num(v)) } }), null, e?.let { x -> ({ tap(listOf(x)) }) }))
         }
         rows.add(SRow(listOf(Cell(), Cell(), txt("جمع کل", true, LIGHT_BLUE), numc(m.expense, true, LIGHT_BLUE))))
         rows.add(SRow(emptyList()))
@@ -199,6 +234,23 @@ fun AccountsScreen() {
     var tab by rememberSaveable { mutableStateOf(1) }
     var form by remember { mutableStateOf<Form?>(null) }
     var picked by remember { mutableStateOf<List<Entry>>(emptyList()) }
+    var paste by remember { mutableStateOf<Pair<String, String>?>(null) }   // نوع و عنوان
+    var pasteText by remember { mutableStateOf("") }
+    // ردیف‌ها فقط درون همان ستون/دسته جابه‌جا می‌شوند (کارها، پرداخت‌ها، بدهی‌ها، هزینهٔ همان ماه …)
+    fun side(e: Entry) = when (e.kind) { "JOB", "MARK" -> "J"; "PAY" -> "P"; "PAID" -> "L"; "OWED", "SHARE" -> "R"; "DEBT" -> "D"; "EXPENSE" -> "E${e.month}"; else -> e.kind }
+    fun moveRow(e: Entry, where: String) {
+        val sib = rows.filter { it.person == e.person && it.kind != "VOID" && side(it) == side(e) }
+        val i = sib.indexOfFirst { it.id == e.id }
+        if (i < 0) return
+        val to = when (where) { "top" -> 0; "up" -> i - 1; "down" -> i + 1; else -> sib.lastIndex }.coerceIn(0, sib.lastIndex)
+        if (to == i) return
+        val newId = sib[to].id
+        scope.launch {
+            Ledger.move(ctx, sib, i, to)
+            picked = picked.map { if (it.id == e.id) it.copy(id = newId) else it }
+        }
+    }
+    val ed: Ed = { e, f -> scope.launch { Ledger.edit(ctx, e, f(e)) } }
     var start by remember { mutableIntStateOf(Ledger.start(ctx)) }
     LaunchedEffect(Unit) { Ledger.sync(ctx) }
     val ms = remember(rows) { months(rows) }
@@ -299,13 +351,30 @@ fun AccountsScreen() {
                 val tap: (List<Entry>) -> Unit = { picked = it }
                 val sheet = when (name) {
                     "حساب کل" -> totalSheet(partnerSum, custSum, staffSum)
-                    "حساب مشتریان" -> customersSheet(rows, tap)
-                    "حساب پرسنل و ماهانه" -> personnelSheet(people, rows, ms, balances)
-                    "تنخواه" -> pettySheet(rows, ms, tap)
-                    "روحی", "صمدی" -> people.firstOrNull { it.name == name }?.let { partnerSheet(it, rows, ms, tap) }
-                    else -> staffAccounts.firstOrNull { it.name == name }?.let { staffSheet(it, rows, tap) }
+                    "حساب مشتریان" -> customersSheet(rows, ed, tap)
+                    "حساب پرسنل و ماهانه" -> personnelSheet(people, rows, ms, balances) { who, code -> run {
+                        val old = rows.firstOrNull { it.kind == "CODE" && it.person == who }
+                        if (old != null) dao.update(old.copy(customer = code)) else dao.add(Entry(person = who, kind = "CODE", customer = code))
+                    } }
+                    "تنخواه" -> pettySheet(rows, ms, ed, tap)
+                    "روحی", "صمدی" -> people.firstOrNull { it.name == name }?.let { partnerSheet(it, rows, ms, ed, tap) }
+                    else -> staffAccounts.firstOrNull { it.name == name }?.let { staffSheet(it, rows, ed, tap) }
                 }
                 Column(Modifier.fillMaxSize()) {
+                    val pct = staffAccounts.firstOrNull { it.name == name }?.percent ?: 25
+                    Row(Modifier.horizontalScroll(rememberScrollState())) {
+                        when {
+                            sel >= fixed.size -> {
+                                TextButton(onClick = { paste = "JOBS" to "چسباندن کارها (ستون‌های A تا G)"; pasteText = "" }) { Text("📋 چسباندن کارها") }
+                                TextButton(onClick = { paste = "PAYS" to "چسباندن پرداخت‌ها (ستون‌های K تا N)"; pasteText = "" }) { Text("📋 چسباندن پرداخت‌ها") }
+                            }
+                            name == "روحی" || name == "صمدی" -> {
+                                TextButton(onClick = { paste = "PAID" to "چسباندن پرداخت‌ها (تاریخ، شرح، مسیر، مبلغ)"; pasteText = "" }) { Text("📋 چسباندن پرداخت‌ها") }
+                                TextButton(onClick = { paste = "OWED" to "چسباندن بدهی‌ها (از بابت، مبلغ)"; pasteText = "" }) { Text("📋 چسباندن بدهی‌ها") }
+                            }
+                            name == "حساب مشتریان" -> TextButton(onClick = { paste = "DEBTS" to "چسباندن بدهی مشتریان (ماه، تاریخ، آدرس، مشتری، مبلغ)"; pasteText = "" }) { Text("📋 چسباندن بدهی‌ها") }
+                        }
+                    }
                     if (sel >= fixed.size) Row {
                         TextButton(onClick = { form = payForm(name) }) { Text("پرداخت / دریافت") }
                         TextButton(onClick = { form = Form("کار دستی — $name", listOf(Field("تاریخ", Jal.today().toString()), Field("مشتری"), Field("آدرس"), Field("مبلغ (ریال)"), Field("درصد", (staffAccounts.firstOrNull { it.name == name }?.percent ?: 25).toString()))) { v ->
@@ -326,14 +395,36 @@ fun AccountsScreen() {
                 picked.forEach { e ->
                     Text(listOf(e.date, e.customer, e.address, fmt(e.amount)).filter { it.isNotBlank() }.joinToString(" | "))
                     Row {
-                        if (e.imported) Text("ردیف اکسل است؛ دست‌نخورده می‌ماند.")
+                        TextButton(onClick = { moveRow(e, "top") }) { Text("⏫ اول") }
+                        TextButton(onClick = { moveRow(e, "up") }) { Text("⬆") }
+                        TextButton(onClick = { moveRow(e, "down") }) { Text("⬇") }
+                        TextButton(onClick = { moveRow(e, "bottom") }) { Text("⏬ آخر") }
+                    }
+                    Row {
                         if (e.kind == "DEBT") TextButton(onClick = { picked = emptyList(); form = Form("وصول ${e.customer}", listOf(Field("دریافت‌کننده", "روحی", PARTNERS))) { v -> run { Ledger.settle(ctx, e, v[0]) } } }) { Text("وصول شد") }
-                        if (!e.imported && e.kind == "JOB") TextButton(onClick = { picked = emptyList(); form = editForm(e) }) { Text("اصلاح") }
-                        if (!e.imported && e.link != "settle") TextButton(onClick = { picked = emptyList(); form = Form("این ردیف حذف شود؟", emptyList()) { run { Ledger.remove(ctx, e) } } }) { Text("حذف") }
+                        if (e.kind == "JOB") TextButton(onClick = { picked = emptyList(); form = editForm(e) }) { Text("اصلاح") }
+                        if (e.link != "settle") TextButton(onClick = { picked = emptyList(); form = Form("این ردیف حذف شود؟", emptyList()) { run { Ledger.remove(ctx, e) } } }) { Text("حذف") }
                     }
                 }
             }
         },
         confirmButton = { TextButton(onClick = { picked = emptyList() }) { Text("بستن") } })
+    paste?.let { (kind, title) ->
+        val who = titles[sel.coerceAtLeast(0)]
+        AlertDialog(onDismissRequest = { paste = null }, title = { Text(title) },
+            text = {
+                Column {
+                    Text("در اکسل ردیف‌ها را انتخاب و کپی کنید، سپس اینجا Paste کنید. ستون‌ها باید به همین ترتیب باشند.")
+                    OutlinedTextField(value = pasteText, onValueChange = { pasteText = it }, minLines = 6, modifier = Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = { TextButton(onClick = {
+                val pct = staffAccounts.firstOrNull { it.name == who }?.percent ?: 25
+                val person = if (kind == "DEBTS") CUSTOMERS else who
+                run { val n = Ledger.paste(ctx, kind, person, pasteText, pct); toast(ctx, "$n ردیف اضافه شد") }
+                paste = null
+            }) { Text("افزودن") } },
+            dismissButton = { TextButton(onClick = { paste = null }) { Text("انصراف") } })
+    }
     form?.let { f -> FormDialog(f) { form = null } }
 }

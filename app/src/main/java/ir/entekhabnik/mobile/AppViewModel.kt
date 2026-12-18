@@ -287,8 +287,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     init {
         watch(); kickOutbox(ctx)
         viewModelScope.launch { Ledger.sync(ctx) }
-        WorkManager.getInstance(ctx).enqueueUniquePeriodicWork("enik-ledger", ExistingPeriodicWorkPolicy.KEEP,
-            PeriodicWorkRequestBuilder<LedgerWorker>(6, TimeUnit.HOURS).build())
+        WorkManager.getInstance(ctx).enqueueUniquePeriodicWork("enik-ledger-1h", ExistingPeriodicWorkPolicy.KEEP,
+            PeriodicWorkRequestBuilder<LedgerWorker>(1, TimeUnit.HOURS).build())
     }
 
     // ---------- دستیار ----------
