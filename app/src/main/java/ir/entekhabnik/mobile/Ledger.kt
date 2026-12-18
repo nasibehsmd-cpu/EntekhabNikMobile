@@ -225,6 +225,49 @@ object Ledger {
         }
     }
 
+    /** پشتیبان کامل حساب‌ها (همهٔ ردیف‌ها، رنگ‌ها، ساعت و تاریخ شروع) */
+    suspend fun exportJson(c: Context): String {
+        val l = AppDb.get(c).ledger()
+        val root = JSONObject().put("format", "enik-ledger-1").put("backup", true)
+        root.put("people", org.json.JSONArray(l.peopleNow().map { JSONObject().put("name", it.name).put("kind", it.kind).put("percent", it.percent) }))
+        root.put("rows", org.json.JSONArray(l.rowsNow().map {
+            JSONObject().put("person", it.person).put("kind", it.kind).put("date", it.date).put("month", it.month).put("customer", it.customer)
+                .put("address", it.address).put("amount", it.amount).put("commission", it.commission).put("percent", it.percent)
+                .put("mobile", it.mobile).put("landline", it.landline).put("note", it.note).put("link", it.link)
+                .put("imported", it.imported).put("color", it.color)
+        }))
+        root.put("settings", JSONObject().put("start", sp(c).getInt("ledgerStart", 0)).put("open", sp(c).getInt("ledgerOpen", 0)).put("time", time(c)))
+        return root.toString()
+    }
+
+    /** بازیابی: همهٔ حساب‌های فعلی با محتوای فایل جایگزین می‌شود */
+    suspend fun restore(c: Context, json: String): String {
+        val root = JSONObject(json)
+        require(root.optString("format") == "enik-ledger-1")
+        val db = AppDb.get(c)
+        return db.withTransaction {
+            val l = db.ledger()
+            l.clearRows(); l.clearPeople()
+            val people = root.getJSONArray("people")
+            for (i in 0 until people.length()) {
+                val p = people.getJSONObject(i)
+                l.addPerson(Account(p.getString("name"), p.getString("kind"), p.optInt("percent", 25)))
+            }
+            val rows = root.getJSONArray("rows")
+            for (i in 0 until rows.length()) {
+                val r = rows.getJSONObject(i)
+                l.add(Entry(person = r.getString("person"), kind = r.getString("kind"), date = r.optString("date"), month = r.optString("month"),
+                    customer = r.optString("customer"), address = r.optString("address"), amount = r.optLong("amount"), commission = r.optLong("commission"),
+                    percent = r.optInt("percent", 25), mobile = r.optString("mobile"), landline = r.optString("landline"), note = r.optString("note"),
+                    link = r.optString("link"), imported = r.optBoolean("imported", true), color = r.optInt("color")))
+            }
+            root.optJSONObject("settings")?.let { s ->
+                sp(c).edit().putInt("ledgerStart", s.optInt("start")).putInt("ledgerOpen", s.optInt("open")).putString("ledgerTime", s.optString("time", "10:00")).apply()
+            }
+            "${rows.length()} ردیف بازیابی شد."
+        }
+    }
+
     /** درج ردیف تازه در جای دلخواه همان فهرست */
     suspend fun insertAt(c: Context, sib: List<Entry>, index: Int, blank: Entry) {
         val db = AppDb.get(c)
@@ -278,8 +321,7 @@ object Ledger {
             db.ledger().add(Entry(person = person, kind = "PAY", date = d, customer = desc, address = route, amount = amount, link = g))
             if (partner in PARTNERS) db.ledger().add(Entry(person = partner, kind = "PAID", date = d, customer = desc, address = route, amount = amount, link = g))
             // پول به حساب مشتریان رفته (هنوز دست مشتری یا نزد شرکت نیست): بدهی مشتری ثبت می‌شود
-            if (partner == CUSTOMERS) db.ledger().add(Entry(person = CUSTOMERS, kind = "DEBT", note = MONTHS[today().m - 1], date = d, customer = desc, address = route, amount = amount, link = g))
-            Unit
+            else if (partner == CUSTOMERS) db.ledger().add(Entry(person = CUSTOMERS, kind = "DEBT", note = MONTHS[today().m - 1], date = d, customer = desc, address = route, amount = amount, link = g))
         }
     }
 

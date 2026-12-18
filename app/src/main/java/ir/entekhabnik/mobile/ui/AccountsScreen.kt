@@ -26,7 +26,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private class Field(val label: String, val initial: String = "", val options: List<String> = emptyList())
-private class Form(val title: String, val fields: List<Field>, val save: (List<String>) -> Unit)
+private class Form(val title: String, val fields: List<Field>, val ok: String = "", val save: (List<String>) -> Unit)
 
 @Composable
 private fun FormDialog(f: Form, close: () -> Unit) {
@@ -40,7 +40,7 @@ private fun FormDialog(f: Form, close: () -> Unit) {
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { f.save(values.toList()); close() }) { Text(if (f.fields.isEmpty()) "حذف" else "ثبت") } },
+        confirmButton = { TextButton(onClick = { f.save(values.toList()); close() }) { Text(f.ok.ifEmpty { if (f.fields.isEmpty()) "حذف" else "ثبت" }) } },
         dismissButton = { TextButton(onClick = close) { Text("انصراف") } })
 }
 
@@ -301,6 +301,53 @@ fun AccountsScreen() {
         else toast(ctx, "پرسنل، مبلغ و درصد را کامل کنید")
     }
 
+    // دانلود اکسل: همهٔ برگه‌ها با همان رنگ‌ها و ترتیب
+    fun allSheets(): List<Pair<String, SheetData>> {
+        val noEd: Ed = { _, _ -> }
+        val noTap: (List<Entry>) -> Unit = { }
+        return listOf(
+            "حساب کل" to totalSheet(Pair(balances["روحی"] ?: 0L, balances["صمدی"] ?: 0L), balances[CUSTOMERS] ?: 0L, staffAccounts.sumOf { balances[it.name] ?: 0L }),
+            "حساب مشتریان" to customersSheet(rows, noEd, noTap),
+            "حساب پرسنل و ماهانه" to personnelSheet(people, rows, ms, balances) { _, _ -> },
+            "تنخواه" to pettySheet(rows, ms, noEd, noTap)
+        ) + people.filter { it.kind == "PARTNER" }.map { it.name to partnerSheet(it, rows, ms, noEd, noTap) } +
+            staffAccounts.map { it.name to staffSheet(it, rows, noEd, noTap) }
+    }
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) { uri: Uri? ->
+        if (uri != null) run {
+            val sheets = allSheets()
+            val ok = try {
+                withContext(Dispatchers.IO) { ctx.contentResolver.openOutputStream(uri)!!.use { AccountsXlsx.write(it, sheets) } }
+                true
+            } catch (e: Exception) { false }
+            toast(ctx, if (ok) "فایل اکسل حساب‌ها ذخیره شد" else "ذخیرهٔ فایل ناموفق بود")
+        }
+    }
+    val exportName = "حساب-${Jal.today().toString().replace('/', '-')}.xlsx"
+    val jsonOut = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
+        if (uri != null) run {
+            val ok = try {
+                val text = Ledger.exportJson(ctx)
+                withContext(Dispatchers.IO) { ctx.contentResolver.openOutputStream(uri)!!.bufferedWriter().use { it.write(text) } }
+                true
+            } catch (e: Exception) { false }
+            toast(ctx, if (ok) "پشتیبان json حساب‌ها ذخیره شد" else "ذخیره ناموفق بود")
+        }
+    }
+    val jsonIn = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) run {
+            val text = try { withContext(Dispatchers.IO) { ctx.contentResolver.openInputStream(uri)!!.bufferedReader().use { it.readText() } } } catch (e: Exception) { "" }
+            val valid = try { org.json.JSONObject(text).optString("format") == "enik-ledger-1" } catch (e: Exception) { false }
+            if (!valid) toast(ctx, "این فایل پشتیبان حساب‌ها نیست")
+            else form = Form("همهٔ حساب‌های فعلی با این فایل جایگزین شود؟", emptyList(), "جایگزین شود") {
+                run {
+                    toast(ctx, try { Ledger.restore(ctx, text) } catch (e: Exception) { "بازیابی ناموفق بود" })
+                    start = Ledger.start(ctx); ltime = Ledger.time(ctx)
+                }
+            }
+        }
+    }
+
     val fixed = listOf("⚙ عملیات", "حساب کل", "حساب مشتریان", "حساب پرسنل و ماهانه", "تنخواه", "روحی", "صمدی")
     val titles = fixed + staffNames
     val sel = tab.coerceIn(0, titles.size - 1)
@@ -315,6 +362,7 @@ fun AccountsScreen() {
         when {
             sel == 0 -> {
                 LazyColumn(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item { Button(onClick = { export.launch(exportName) }, modifier = Modifier.fillMaxWidth()) { Text("📥 دانلود اکسل همهٔ حساب‌ها") } }
                     item {
                         Card(Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(10.dp)) {
@@ -329,6 +377,10 @@ fun AccountsScreen() {
                     }
                     item {
                         Column {
+                            Row {
+                                TextButton(onClick = { jsonOut.launch("حساب-پشتیبان-${Jal.today().toString().replace('/', '-')}.json") }) { Text("💾 پشتیبان json حساب‌ها") }
+                                TextButton(onClick = { jsonIn.launch(arrayOf("*/*")) }) { Text("♻️ بازیابی از پشتیبان") }
+                            }
                             if (rows.none { it.imported }) Button(onClick = { picker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) { Text("📥 ورود حساب‌های فعلی (فایل json)") }
                             Row {
                                 TextButton(onClick = { form = Form("شروع افزودن خودکار", listOf(Field("اولین تاریخی که در اکسل ثبت نشده", Jal.today().toString()))) { v ->
@@ -389,6 +441,7 @@ fun AccountsScreen() {
                 Column(Modifier.fillMaxSize()) {
                     val pct = staffAccounts.firstOrNull { it.name == name }?.percent ?: 25
                     Row(Modifier.horizontalScroll(rememberScrollState())) {
+                        TextButton(onClick = { export.launch(exportName) }) { Text("📥 دانلود اکسل") }
                         when {
                             sel >= fixed.size -> {
                                 TextButton(onClick = { paste = "JOBS" to "چسباندن کارها (ستون‌های A تا G)"; pasteText = "" }) { Text("📋 چسباندن کارها") }

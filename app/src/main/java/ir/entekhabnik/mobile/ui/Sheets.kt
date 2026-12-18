@@ -36,9 +36,9 @@ import java.util.Locale
 
 /** سلول جدول؛ text برای نمایش و raw برای کپی (عدد بدون جداکننده) */
 class Cell(val text: String = "", val raw: String = text, val bold: Boolean = false, val bg: Color? = null, val fg: Color? = null,
-           val onEdit: ((String) -> Unit)? = null) {
-    fun edit(f: (String) -> Unit) = Cell(text, raw, bold, bg, fg, f)
-    fun withBg(c: Color) = Cell(text, raw, bold, c, fg, onEdit)
+           val onEdit: ((String) -> Unit)? = null, val isNum: Boolean = false) {
+    fun edit(f: (String) -> Unit) = Cell(text, raw, bold, bg, fg, f, isNum)
+    fun withBg(c: Color) = Cell(text, raw, bold, c, fg, onEdit, isNum)
 }
 
 class SRow(val cells: List<Cell>, val bg: Color? = null, val onTap: (() -> Unit)? = null)
@@ -47,7 +47,7 @@ class SheetData(val letters: List<String>, val widths: List<Int>, val rows: List
 
 fun fmt(n: Long): String = NumberFormat.getInstance(Locale.US).format(n)
 fun txt(s: String, bold: Boolean = false, bg: Color? = null, fg: Color? = null) = Cell(s, s, bold, bg, fg)
-fun numc(n: Long, bold: Boolean = false, bg: Color? = null, fg: Color? = null) = Cell(fmt(n), n.toString(), bold, bg, fg)
+fun numc(n: Long, bold: Boolean = false, bg: Color? = null, fg: Color? = null) = Cell(fmt(n), n.toString(), bold, bg, fg, null, true)
 
 val YELLOW = Color(0xFFFFFF00)
 val BLUE = Color(0xFF2F5597)
