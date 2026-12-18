@@ -278,7 +278,8 @@ object Ledger {
             db.ledger().add(Entry(person = person, kind = "PAY", date = d, customer = desc, address = route, amount = amount, link = g))
             if (partner in PARTNERS) db.ledger().add(Entry(person = partner, kind = "PAID", date = d, customer = desc, address = route, amount = amount, link = g))
             // پول به حساب مشتریان رفته (هنوز دست مشتری یا نزد شرکت نیست): بدهی مشتری ثبت می‌شود
-            else if (partner == CUSTOMERS) db.ledger().add(Entry(person = CUSTOMERS, kind = "DEBT", note = MONTHS[today().m - 1], date = d, customer = desc, address = route, amount = amount, link = g))
+            if (partner == CUSTOMERS) db.ledger().add(Entry(person = CUSTOMERS, kind = "DEBT", note = MONTHS[today().m - 1], date = d, customer = desc, address = route, amount = amount, link = g))
+            Unit
         }
     }
 
