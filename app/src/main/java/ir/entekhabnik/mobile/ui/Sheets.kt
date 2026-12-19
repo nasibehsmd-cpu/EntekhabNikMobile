@@ -35,19 +35,19 @@ import java.text.NumberFormat
 import java.util.Locale
 
 /** سلول جدول؛ text برای نمایش و raw برای کپی (عدد بدون جداکننده) */
-class Cell(val text: String = "", val raw: String = text, val bold: Boolean = false, val bg: Color? = null, val fg: Color? = null,
+class GCell(val text: String = "", val raw: String = text, val bold: Boolean = false, val bg: Color? = null, val fg: Color? = null,
            val onEdit: ((String) -> Unit)? = null, val isNum: Boolean = false) {
-    fun edit(f: (String) -> Unit) = Cell(text, raw, bold, bg, fg, f, isNum)
-    fun withBg(c: Color) = Cell(text, raw, bold, c, fg, onEdit, isNum)
+    fun edit(f: (String) -> Unit) = GCell(text, raw, bold, bg, fg, f, isNum)
+    fun withBg(c: Color) = GCell(text, raw, bold, c, fg, onEdit, isNum)
 }
 
-class SRow(val cells: List<Cell>, val bg: Color? = null, val onTap: (() -> Unit)? = null)
+class SRow(val cells: List<GCell>, val bg: Color? = null, val onTap: (() -> Unit)? = null)
 
 class SheetData(val letters: List<String>, val widths: List<Int>, val rows: List<SRow>)
 
 fun fmt(n: Long): String = NumberFormat.getInstance(Locale.US).format(n)
-fun txt(s: String, bold: Boolean = false, bg: Color? = null, fg: Color? = null) = Cell(s, s, bold, bg, fg)
-fun numc(n: Long, bold: Boolean = false, bg: Color? = null, fg: Color? = null) = Cell(fmt(n), n.toString(), bold, bg, fg, null, true)
+fun txt(s: String, bold: Boolean = false, bg: Color? = null, fg: Color? = null) = GCell(s, s, bold, bg, fg)
+fun numc(n: Long, bold: Boolean = false, bg: Color? = null, fg: Color? = null) = GCell(fmt(n), n.toString(), bold, bg, fg, null, true)
 
 val YELLOW = Color(0xFFFFFF00)
 val BLUE = Color(0xFF2F5597)
@@ -65,7 +65,7 @@ fun SheetGrid(sh: SheetData, modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
     val line = Color(0xFFB0B0B0)
     val total = (sh.widths.sum() + 40).dp
-    var editing by remember { mutableStateOf<Cell?>(null) }
+    var editing by remember { mutableStateOf<GCell?>(null) }
     var value by remember { mutableStateOf("") }
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         Column(modifier) {
@@ -93,7 +93,7 @@ fun SheetGrid(sh: SheetData, modifier: Modifier = Modifier) {
                                     Text("${i + 1}", fontSize = 11.sp, color = if (r.onTap != null) Color(0xFF1F6FEB) else Color.DarkGray)
                                 }
                                 sh.widths.forEachIndexed { k, w ->
-                                    val c = r.cells.getOrNull(k) ?: Cell()
+                                    val c = r.cells.getOrNull(k) ?: GCell()
                                     Box(Modifier.width(w.dp).height(34.dp).background(c.bg ?: r.bg ?: Color.White).border(0.5.dp, line)
                                         .then(if (c.onEdit != null) Modifier.clickable { value = c.raw; editing = c } else Modifier).padding(horizontal = 4.dp),
                                         contentAlignment = Alignment.CenterStart) {

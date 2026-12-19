@@ -115,6 +115,7 @@ class SmsStatusReceiver : BroadcastReceiver() {
                     dao.setSms(id, if (retry) "QUEUED" else "FAILED", "کد $code", if (retry) now + 5 * 60_000L else 0, now)
                     if (retry) later(c, 5 * 60_000L) else notifyUser(c, "ارسال پیامک ناموفق", s.name)
                 }
+                Unit
             } finally {
                 pr.finish()
             }

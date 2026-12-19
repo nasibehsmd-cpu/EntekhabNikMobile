@@ -154,6 +154,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun addOrdersBulk(list: List<Order>) = viewModelScope.launch { dao.insertOrders(list) }
     fun deleteMany(ids: List<Long>) = viewModelScope.launch { ids.forEach { dao.deleteOrder(it) } }
     fun saveStaff(s: Staff, oldName: String? = null) = viewModelScope.launch {
         if (oldName != null && oldName != s.name) dao.deleteStaff(oldName)
@@ -185,6 +186,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 notes = if (r.note.isBlank()) f.notes else r.note
             )
         )
+    }
+
+    /** برگرداندن از «ثبت‌شده‌ها» و حذف ردیف‌های همان کار از حساب پرسنل؛ done تعداد ردیف حذف‌شدهٔ حساب را می‌گیرد */
+    fun unregisterWithLedger(o: Order, done: (Int) -> Unit) = viewModelScope.launch {
+        val n = Ledger.removeOrderRows(ctx, o)
+        val f = dao.get(o.id)
+        if (f != null) dao.updateOrder(f.copy(registered = false, cancelled = false))
+        done(n)
     }
 
     fun unregister(o: Order) = viewModelScope.launch {

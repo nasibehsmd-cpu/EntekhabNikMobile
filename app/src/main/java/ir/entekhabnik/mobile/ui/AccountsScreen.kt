@@ -55,7 +55,7 @@ typealias Ed = (Entry, (Entry) -> Entry) -> Unit
 /** رنگ‌های اصلی ردیف */
 private val PALETTE = listOf(0xFFFFC7CE, 0xFFF8CBAD, 0xFFFFFF99, 0xFFC6E0B4, 0xFFBDD7EE, 0xFFD9C3F0, 0xFFD9D9D9).map { it.toInt() }
 
-private fun Cell.tint(e: Entry?): Cell = if (e != null && e.color != 0 && bg == null) withBg(Color(e.color)) else this
+private fun GCell.tint(e: Entry?): GCell = if (e != null && e.color != 0 && bg == null) withBg(Color(e.color)) else this
 
 private fun amountEdit(e: Entry, v: String): Entry {
     val a = num(v)
@@ -71,10 +71,10 @@ private fun staffSheet(a: Account, all: List<Entry>, ed: Ed, tap: (List<Entry>) 
     val paid = pays.sumOf { it.amount }
     val rows = mutableListOf<SRow>()
     rows.add(SRow(listOf("تاریخ", "مشتری", "آدرس", "مبلغ", "کمسیون", "موبایل", "ثابت", "", "بدهی کارگر(-) بدهی شرکت(+)", "", "تاریخ", "مشتری", "مسیر", "پرداخت یا واریز یا بدهی شرکت").map { txt(it, true, YELLOW) }))
-    rows.add(SRow(listOf(Cell(), Cell(), Cell(), Cell(), Cell(), Cell(), Cell(), numc(com), numc(paid - com, true), numc(paid))))
+    rows.add(SRow(listOf(GCell(), GCell(), GCell(), GCell(), GCell(), GCell(), GCell(), numc(com), numc(paid - com, true), numc(paid))))
     for (i in 0 until maxOf(jobs.size, pays.size)) {
         val j = jobs.getOrNull(i); val p = pays.getOrNull(i)
-        val cells = MutableList(14) { Cell() }
+        val cells = MutableList(14) { GCell() }
         var bg: Color? = null
         if (j != null) {
             if (j.kind == "MARK") {
@@ -125,13 +125,13 @@ private fun partnerSheet(a: Account, all: List<Entry>, ms: List<MonthSum>, ed: E
     val paid = left.sumOf { it.amount }
     val owed = right.sumOf { it.amount }
     val rows = mutableListOf<SRow>()
-    rows.add(SRow(listOf(txt("تاریخ", true, YELLOW), txt("مشتری یا پرسنل", true, YELLOW), txt("مسیر یا ...", true, YELLOW), txt("پرداخت به $nick", true, YELLOW), Cell(),
-        txt("از بابت", true, YELLOW), txt("بدهی شرکت به $nick", true, YELLOW), Cell(), txt("جمع سود ماهانه ها", true, YELLOW), Cell(), numc(owed - paid, true, GREEN))))
-    val summary = mapOf(1 to numc(owed), 2 to Cell(), 3 to txt("جمع پرداختی و واریزی کارگران و مشتری ها و ...", true), 4 to numc(paid),
-        5 to Cell(), 6 to txt("بدهی شرکت به $nick", true), 7 to numc(paid - owed, true))
+    rows.add(SRow(listOf(txt("تاریخ", true, YELLOW), txt("مشتری یا پرسنل", true, YELLOW), txt("مسیر یا ...", true, YELLOW), txt("پرداخت به $nick", true, YELLOW), GCell(),
+        txt("از بابت", true, YELLOW), txt("بدهی شرکت به $nick", true, YELLOW), GCell(), txt("جمع سود ماهانه ها", true, YELLOW), GCell(), numc(owed - paid, true, GREEN))))
+    val summary = mapOf(1 to numc(owed), 2 to GCell(), 3 to txt("جمع پرداختی و واریزی کارگران و مشتری ها و ...", true), 4 to numc(paid),
+        5 to GCell(), 6 to txt("بدهی شرکت به $nick", true), 7 to numc(paid - owed, true))
     for (i in 0 until maxOf(left.size, right.size)) {
         val l = left.getOrNull(i); val r = right.getOrNull(i)
-        val cells = MutableList(11) { Cell() }
+        val cells = MutableList(11) { GCell() }
         if (l != null) {
             cells[0] = txt(l.date).edit { v -> ed(l) { it.copy(date = v) } }
             cells[1] = txt(l.customer).edit { v -> ed(l) { it.copy(customer = v) } }
@@ -163,7 +163,7 @@ private fun customersSheet(all: List<Entry>, ed: Ed, tap: (List<Entry>) -> Unit)
             numc(e.amount).edit { v -> ed(e) { it.copy(amount = num(v)) } }).map { it.tint(e) }, null) { tap(listOf(e)) })
     }
     while (rows.size < 7) rows.add(SRow(emptyList()))
-    rows.add(SRow(listOf(Cell(), Cell(), Cell(), Cell(), numc(debts.sumOf { it.amount }, true))))
+    rows.add(SRow(listOf(GCell(), GCell(), GCell(), GCell(), numc(debts.sumOf { it.amount }, true))))
     return SheetData(letters(9), listOf(70, 90, 170, 110, 100, 90, 100, 90, 80), rows)
 }
 
@@ -182,18 +182,18 @@ private fun personnelSheet(people: List<Account>, all: List<Entry>, ms: List<Mon
     val n = maxOf(staff.size + 1, blocks.maxOfOrNull { it.second.size + 1 } ?: 0)
     val rows = mutableListOf<SRow>(SRow(head.map { txt(it, true, YELLOW) }))
     for (i in 0 until n) {
-        val cells = mutableListOf<Cell>()
+        val cells = mutableListOf<GCell>()
         if (i < staff.size) { cells += numc(i + 1L); cells += txt(codes[staff[i].name] ?: "").edit { v -> setCode(staff[i].name, v) }; cells += txt(staff[i].name); cells += numc(bal[staff[i].name] ?: 0L) }
-        else if (i == staff.size) { cells += Cell(); cells += Cell(); cells += txt("جمع", true, LIGHT_BLUE); cells += numc(staff.sumOf { bal[it.name] ?: 0L }, true, LIGHT_BLUE) }
-        else repeat(4) { cells += Cell() }
-        cells += Cell()
+        else if (i == staff.size) { cells += GCell(); cells += GCell(); cells += txt("جمع", true, LIGHT_BLUE); cells += numc(staff.sumOf { bal[it.name] ?: 0L }, true, LIGHT_BLUE) }
+        else repeat(4) { cells += GCell() }
+        cells += GCell()
         blocks.forEach { (_, lines) ->
             when {
                 i < lines.size -> { cells += numc(i + 1L); cells += txt(lines[i].first); cells += numc(lines[i].second); cells += numc(lines[i].third) }
-                i == lines.size -> { cells += Cell(); cells += txt("جمع", true, LIGHT_BLUE); cells += numc(lines.sumOf { it.second }, true, LIGHT_BLUE); cells += numc(lines.sumOf { it.third }, true, LIGHT_BLUE) }
-                else -> repeat(4) { cells += Cell() }
+                i == lines.size -> { cells += GCell(); cells += txt("جمع", true, LIGHT_BLUE); cells += numc(lines.sumOf { it.second }, true, LIGHT_BLUE); cells += numc(lines.sumOf { it.third }, true, LIGHT_BLUE) }
+                else -> repeat(4) { cells += GCell() }
             }
-            cells += Cell()
+            cells += GCell()
         }
         rows.add(SRow(cells))
     }
@@ -212,9 +212,9 @@ private fun pettySheet(all: List<Entry>, ms: List<MonthSum>, ed: Ed, tap: (List<
         val ex = all.filter { it.kind == "EXPENSE" && it.month == m.month }
         for (i in 0 until maxOf(ex.size, 2)) {
             val e = ex.getOrNull(i)
-            rows.add(SRow(if (e == null) listOf(numc(i + 1L)) else listOf(numc(i + 1L), txt(e.customer).edit { v -> ed(e) { it.copy(customer = v) } }, Cell(), numc(e.amount).edit { v -> ed(e) { it.copy(amount = num(v)) } }).map { it.tint(e) }, null, e?.let { x -> ({ tap(listOf(x)) }) }))
+            rows.add(SRow(if (e == null) listOf(numc(i + 1L)) else listOf(numc(i + 1L), txt(e.customer).edit { v -> ed(e) { it.copy(customer = v) } }, GCell(), numc(e.amount).edit { v -> ed(e) { it.copy(amount = num(v)) } }).map { it.tint(e) }, null, e?.let { x -> ({ tap(listOf(x)) }) }))
         }
-        rows.add(SRow(listOf(Cell(), Cell(), txt("جمع کل", true, LIGHT_BLUE), numc(m.expense, true, LIGHT_BLUE))))
+        rows.add(SRow(listOf(GCell(), GCell(), txt("جمع کل", true, LIGHT_BLUE), numc(m.expense, true, LIGHT_BLUE))))
         rows.add(SRow(emptyList()))
     }
     return SheetData(letters(4), listOf(110, 170, 120, 130), rows)
@@ -222,15 +222,15 @@ private fun pettySheet(all: List<Entry>, ms: List<MonthSum>, ed: Ed, tap: (List<
 
 private fun totalSheet(partners: Pair<Long, Long>, cust: Long, staff: Long): SheetData {
     val rows = listOf(
-        SRow(listOf(Cell(), txt("حساب احمد", true, LIGHT_BLUE), numc(partners.first, true, LIGHT_BLUE))),
-        SRow(listOf(Cell(), txt("حساب صمدی", true, LIGHT_BLUE), numc(partners.second, true, LIGHT_BLUE))),
-        SRow(listOf(Cell(), txt("جمع حساب", true, MID_BLUE), numc(partners.first + partners.second, true, MID_BLUE))),
+        SRow(listOf(GCell(), txt("حساب احمد", true, LIGHT_BLUE), numc(partners.first, true, LIGHT_BLUE))),
+        SRow(listOf(GCell(), txt("حساب صمدی", true, LIGHT_BLUE), numc(partners.second, true, LIGHT_BLUE))),
+        SRow(listOf(GCell(), txt("جمع حساب", true, MID_BLUE), numc(partners.first + partners.second, true, MID_BLUE))),
         SRow(emptyList()), SRow(emptyList()),
-        SRow(listOf(Cell(), txt("هزینه", true, GREEN), txt("هزینه", true, GREEN))),
-        SRow(listOf(Cell(), txt("حساب مشتریان", true, GREEN), numc(cust, true, GREEN))),
-        SRow(listOf(Cell(), txt("حساب پرسنل", true, GREEN), numc(staff, true, GREEN))),
-        SRow(listOf(Cell(), txt("جمع حساب", true, DARK_GREEN), numc(cust + staff, true, DARK_GREEN))),
-        SRow(listOf(Cell(), txt("مقایسه", true), numc(partners.first + partners.second - cust - staff, true)))
+        SRow(listOf(GCell(), txt("هزینه", true, GREEN), txt("هزینه", true, GREEN))),
+        SRow(listOf(GCell(), txt("حساب مشتریان", true, GREEN), numc(cust, true, GREEN))),
+        SRow(listOf(GCell(), txt("حساب پرسنل", true, GREEN), numc(staff, true, GREEN))),
+        SRow(listOf(GCell(), txt("جمع حساب", true, DARK_GREEN), numc(cust + staff, true, DARK_GREEN))),
+        SRow(listOf(GCell(), txt("مقایسه", true), numc(partners.first + partners.second - cust - staff, true)))
     )
     return SheetData(letters(3), listOf(40, 170, 150), rows)
 }
@@ -324,6 +324,24 @@ fun AccountsScreen() {
         }
     }
     val exportName = "حساب-${Jal.today().toString().replace('/', '-')}.xlsx"
+    // تبدیل اکسل حساب‌ها به json (و در صورت تمایل ورود مستقیم)
+    var conv by remember { mutableStateOf<ExcelLedger.Converted?>(null) }
+    val xlsxIn = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) run {
+            val res = try {
+                val bytes = withContext(Dispatchers.IO) { ctx.contentResolver.openInputStream(uri)!!.use { it.readBytes() } }
+                withContext(Dispatchers.Default) { ExcelLedger.convert(bytes, Jal.today().y) }
+            } catch (e: Exception) { toast(ctx, "تبدیل ناموفق: ${e.message ?: "فایل اکسل خوانده نشد"}"); null }
+            if (res != null) conv = res
+        }
+    }
+    val convOut = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
+        val c = conv
+        if (uri != null && c != null) run {
+            val ok = try { withContext(Dispatchers.IO) { ctx.contentResolver.openOutputStream(uri)!!.bufferedWriter().use { it.write(c.json) } }; true } catch (e: Exception) { false }
+            toast(ctx, if (ok) "فایل json ذخیره شد" else "ذخیره ناموفق بود")
+        }
+    }
     val jsonOut = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
         if (uri != null) run {
             val ok = try {
@@ -377,6 +395,7 @@ fun AccountsScreen() {
                     }
                     item {
                         Column {
+                            TextButton(onClick = { xlsxIn.launch(arrayOf("*/*")) }) { Text("📊 تبدیل اکسل به json") }
                             Row {
                                 TextButton(onClick = { jsonOut.launch("حساب-پشتیبان-${Jal.today().toString().replace('/', '-')}.json") }) { Text("💾 پشتیبان json حساب‌ها") }
                                 TextButton(onClick = { jsonIn.launch(arrayOf("*/*")) }) { Text("♻️ بازیابی از پشتیبان") }
@@ -500,6 +519,20 @@ fun AccountsScreen() {
             }
         },
         confirmButton = { TextButton(onClick = { picked = emptyList() }) { Text("بستن") } })
+    conv?.let { c ->
+        AlertDialog(onDismissRequest = { conv = null }, title = { Text("نتیجهٔ تبدیل اکسل") },
+            text = { Text(c.report, Modifier.verticalScroll(rememberScrollState())) },
+            confirmButton = {
+                Row {
+                    TextButton(onClick = { convOut.launch("حساب-${Jal.today().toString().replace('/', '-')}.json") }) { Text("ذخیره json") }
+                    TextButton(onClick = {
+                        run { toast(ctx, Ledger.import(ctx, c.json)); start = Ledger.start(ctx) }
+                        conv = null
+                    }) { Text("ورود به حساب‌ها") }
+                }
+            },
+            dismissButton = { TextButton(onClick = { conv = null }) { Text("بستن") } })
+    }
     paste?.let { (kind, title) ->
         val who = titles[sel.coerceAtLeast(0)]
         AlertDialog(onDismissRequest = { paste = null }, title = { Text(title) },

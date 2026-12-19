@@ -154,6 +154,14 @@ class CommandWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p)
             dao.updateCommand(cmd.copy(status = "TRIAL", intent = tool, result = "حالت آزمایشی؛ تشخیص: ${tool.ifEmpty { "نامشخص" }} — چیزی اجرا نشد"))
             return
         }
+        if (tool == "customer_report" || tool == "who_staff") {
+            val all = dao.ordersNow(); val st = dao.staffNow(); val today = Jal.fromMillis(cmd.time)
+            val query = r.optJSONObject("args")?.optString("query").orEmpty().ifEmpty { cmd.text }
+            val text = if (tool == "who_staff") Analytics.whoStaff(query, all, st, today) else Analytics.report(query, all, st, today)
+            dao.updateCommand(cmd.copy(status = "DONE", intent = tool, data = "", result = text.take(300)))
+            Commands.report(c, text.take(450))
+            return
+        }
         val base = Jal.fromMillis(cmd.time)
         // سقف اجرای خودکار: بیش از ۵ تغییر در ۱۰ دقیقه یعنی چیزی درست نیست
         if (cmd.data != "approved" && (tool == "cancel_order" || tool == "create_order") &&

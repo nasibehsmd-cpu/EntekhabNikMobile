@@ -113,7 +113,7 @@ fun applyCellEdit(o: Order, registered: Boolean, col: Int, raw: String): Pair<Or
         F.CODE -> ok(o.copy(code = t))
         F.CUSTOMER -> if (t.isEmpty()) bad("نام مشتری نباید خالی باشد.") else ok(o.copy(customer = t))
         F.ADDRESS -> ok(o.copy(address = t))
-        F.AMOUNT -> parseAmount(t)?.let { ok(o.copy(amount = it)) } ?: bad("مبلغ باید عدد باشد (مثلاً 8800000).")
+        F.AMOUNT -> parseAmount(t)?.let { ok(o.copy(amount = it, account = if (o.account == 0L || o.account == o.amount / 4) it / 4 else o.account)) } ?: bad("مبلغ باید عدد باشد (مثلاً 8800000).")
         F.ACCOUNT -> parseAmount(t)?.let { ok(o.copy(account = it)) } ?: bad("حساب باید عدد باشد (مثلاً 2200000).")
         F.LANDLINE -> ok(o.copy(landline = normPhone(t)))
         F.MOBILE -> ok(o.copy(mobile = normPhone(t)))

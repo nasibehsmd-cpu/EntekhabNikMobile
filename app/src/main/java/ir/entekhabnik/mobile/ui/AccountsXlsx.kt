@@ -28,7 +28,7 @@ object AccountsXlsx {
         val xfs = mutableListOf("<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/>")
         private val index = HashMap<String, Int>()
 
-        fun of(c: Cell): Int {
+        fun of(c: GCell): Int {
             val key = "${c.bold}|${c.fg?.let { hex(it) }}|${c.bg?.let { hex(it) }}|${c.isNum}"
             return index.getOrPut(key) {
                 val font = "<font>${if (c.bold) "<b/>" else ""}<sz val=\"11\"/>${c.fg?.let { "<color rgb=\"${hex(it)}\"/>" } ?: ""}<name val=\"Calibri\"/></font>"

@@ -281,6 +281,16 @@ object Ledger {
         }
     }
 
+    /** کار ثبت‌شده‌ای که از «ثبت‌شده‌ها» حذف می‌شود، از حساب پرسنل هم برمی‌گردد (فقط ردیف‌هایی که خودکار به حساب رفته‌اند) */
+    suspend fun removeOrderRows(c: Context, o: Order): Int {
+        val d = Jal.base(o.month, o.day) ?: return 0
+        val link = "o|${o.id}|${d.key}|"
+        val l = AppDb.get(c).ledger()
+        val n = l.rowsNow().count { it.link == link && it.kind == "JOB" }
+        if (n > 0) l.voidLink(link)
+        return n
+    }
+
     /** ساعت انتقال کارهای «ثبت‌شده‌ها» به حساب؛ جدا از ساعت یادآورها */
     fun time(c: Context): String = sp(c).getString("ledgerTime", "10:00") ?: "10:00"
     fun setTime(c: Context, t: String) { sp(c).edit().putString("ledgerTime", t).apply(); scheduleNext(c) }
@@ -300,8 +310,10 @@ object Ledger {
         db.withTransaction {
             val l = db.ledger()
             l.update(new)
-            if (old.link.startsWith("g|") && old.amount != new.amount)
+            if (old.link.startsWith("g|") && old.amount != new.amount) {
                 l.rowsNow().filter { it.link == old.link && it.id != old.id && it.kind != "VOID" && it.kind != "JOB" }.forEach { l.update(it.copy(amount = new.amount)) }
+            }
+            Unit
         }
     }
 
@@ -319,9 +331,13 @@ object Ledger {
         db.withTransaction {
             val g = group(); val d = shortDate(today())
             db.ledger().add(Entry(person = person, kind = "PAY", date = d, customer = desc, address = route, amount = amount, link = g))
-            if (partner in PARTNERS) db.ledger().add(Entry(person = partner, kind = "PAID", date = d, customer = desc, address = route, amount = amount, link = g))
+            if (partner in PARTNERS) {
+                db.ledger().add(Entry(person = partner, kind = "PAID", date = d, customer = desc, address = route, amount = amount, link = g))
+            }
             // پول به حساب مشتریان رفته (هنوز دست مشتری یا نزد شرکت نیست): بدهی مشتری ثبت می‌شود
-            if (partner == CUSTOMERS) db.ledger().add(Entry(person = CUSTOMERS, kind = "DEBT", note = MONTHS[today().m - 1], date = d, customer = desc, address = route, amount = amount, link = g))
+            if (partner == CUSTOMERS) {
+                db.ledger().add(Entry(person = CUSTOMERS, kind = "DEBT", note = MONTHS[today().m - 1], date = d, customer = desc, address = route, amount = amount, link = g))
+            }
             Unit
         }
     }

@@ -6,7 +6,9 @@ const TOOLS = [
   ["cancel_order","کنسل یا لغو سفارش ثبت‌شده؛ query نام و آدرس مشتری"],
   ["request_call","درخواست تماس با یک شماره یا مشتری"],
   ["call_history","پرسش اینکه آیا با کسی تماس گرفته شده"],
-  ["generate_report","گزارش؛ month اختیاری"]
+  ["customer_report","گزارش و تاریخچهٔ یک مشتری: چند بار خدمات خواسته، در کدام ماه‌ها، پرسنل و مبلغ؛ query فقط نام و آدرس مشتری"],
+  ["who_staff","پرسش اینکه پرسنل یا نیروی کار یک مشتری چه کسی است؛ query فقط نام و آدرس مشتری"],
+  ["generate_report","گزارش کلی ماه؛ month اختیاری"]
 ].map(([name, description]) => ({ type: "function", function: { name, description,
   parameters: { type: "object", properties: Object.fromEntries(F.map(f => [f, { type: "string" }])) } } }));
 const json = (o, status = 200) => Response.json(o, { status });
@@ -18,7 +20,7 @@ export default {
       if (!text || text.length > 600) return json({ error: "متن خالی یا بیش از حد بلند است" }, 400);
       const r = await env.AI.run("@cf/zai-org/glm-4.7-flash", {
         messages: [
-          { role: "system", content: `دستیار برنامه نظافتی هستی. امروز ${today} (شمسی). فقط یک ابزار مناسب را صدا بزن. query نام مشتری است. month مثل «آذر 1405»، day عدد، amount ریال. چیزی را که کاربر نگفته نساز. کنسل و لغو همیشه cancel_order است. [PHONE_n] یا [PHONE] را عیناً برگردان.` },
+          { role: "system", content: `دستیار برنامه نظافتی هستی. امروز ${today} (شمسی). فقط یک ابزار مناسب را صدا بزن. query نام مشتری است. month مثل «آذر 1405»، day عدد، amount ریال. چیزی را که کاربر نگفته نساز. کنسل و لغو همیشه cancel_order است. «گزارش دربارهٔ فلان مشتری»، «چند بار خدمات خواسته»، «در کدام ماه‌ها» همیشه customer_report است. «پرسنل/نیروی فلان کار کیه» همیشه who_staff است. [PHONE_n] یا [PHONE] را عیناً برگردان.` },
           { role: "user", content: text }
         ],
         tools: TOOLS, max_tokens: 700, temperature: 0.1, chat_template_kwargs: { enable_thinking: false }

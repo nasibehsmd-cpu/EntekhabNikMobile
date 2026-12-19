@@ -4,16 +4,23 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.speech.RecognizerIntent
+import android.speech.tts.TextToSpeech
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.ui.Alignment
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import ir.entekhabnik.mobile.*
@@ -21,35 +28,88 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.util.Locale
 
 private class Plan(val title: String, val info: String, val delete: Boolean = false, val old: Order? = null, val run: () -> Unit)
 
 private fun line(o: Order) = "${o.customer} | ${o.month}، روز ${o.day} ${o.time} | ${o.job} | ${o.staff} | ${money(o.amount)}\n${o.address}" +
     (if (o.registered) " (ثبت‌شده)" else "") + (if (o.notes.isBlank()) "" else "\n${o.notes}")
 
+/** یک پیام گفتگو؛ گزینه‌ها و کارت تأیید فقط تا وقتی انتخاب نشده‌اند زنده‌اند */
+private class ChatMsg(val user: Boolean, val text: String, val choices: List<Pair<String, () -> Unit>> = emptyList(), val plan: Plan? = null) {
+    var live by mutableStateOf(true)
+}
+
 @Composable
 fun AssistantScreen(vm: AppViewModel) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
+    val clip = LocalClipboardManager.current
     val orders by vm.orders.collectAsState()
     val saved = remember { loadAi(ctx) }
+    val prefs = remember { ctx.getSharedPreferences("enik-ai-ui", 0) }
     var url by remember { mutableStateOf(saved.first) }
     var token by remember { mutableStateOf(saved.second) }
     var setup by remember { mutableStateOf(saved.second.isEmpty()) }
     var input by remember { mutableStateOf("") }
-    val micCtx = LocalContext.current
-    // تشخیص گفتار سیستم اندروید؛ متن گفته‌شده فقط در کادر می‌آید و تا «ارسال» نزنید اجرا نمی‌شود
-    val mic = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
-        if (r.resultCode == Activity.RESULT_OK) {
-            val said = r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
-            if (said.isNotBlank()) input = if (input.isBlank()) said else "$input $said"
-        }
+    var speakOn by remember { mutableStateOf(prefs.getBoolean("speak", true)) }
+    var talkMode by remember { mutableStateOf(prefs.getBoolean("talk", false)) }
+    val messages = remember {
+        mutableStateListOf(ChatMsg(false, "سلام! چه کمکی از من برمی‌آید؟\nمثلاً: «گزارش دربارهٔ ولی زاده کارخانه»، «پرسنل کار ولی زاده کارخانه کیه؟» یا «سفارش‌های احمدی را نشان بده».\nمی‌توانید با 🎤 هم بگویید."))
     }
-    var out by remember { mutableStateOf("مثلاً: سفارش‌های احمدی را نشان بده") }
+    var out by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var choices by remember { mutableStateOf(listOf<Pair<String, () -> Unit>>()) }
     var plan by remember { mutableStateOf<Plan?>(null) }
     var sure by remember { mutableStateOf<Plan?>(null) }
+    val sendRef = remember { arrayOf<(String) -> Unit>({}) }
+
+    // خواندن پاسخ‌ها با صدای سیستم (فارسی)
+    var tts by remember { mutableStateOf<TextToSpeech?>(null) }
+    var ttsOk by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) {
+        var engine: TextToSpeech? = null
+        engine = TextToSpeech(ctx) { st ->
+            val e = engine
+            if (st == TextToSpeech.SUCCESS && e != null) {
+                var r = e.setLanguage(Locale("fa", "IR"))
+                if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) r = e.setLanguage(Locale("fa"))
+                ttsOk = r != TextToSpeech.LANG_MISSING_DATA && r != TextToSpeech.LANG_NOT_SUPPORTED
+                if (!ttsOk) toast(ctx, "صدای فارسی روی این گوشی نصب نیست (تنظیمات ← تبدیل متن به گفتار)")
+            }
+        }
+        tts = engine
+        onDispose { engine?.stop(); engine?.shutdown() }
+    }
+    fun speak(t: String) {
+        val e = tts
+        if (e == null || !ttsOk) { toast(ctx, "صدای فارسی آماده نیست"); return }
+        e.speak(t.replace("|", "،").replace("📋", "").replace("✅", "").take(1500), TextToSpeech.QUEUE_FLUSH, null, "enik")
+    }
+
+    val mic = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        if (r.resultCode == Activity.RESULT_OK) {
+            val said = r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
+            if (said.isNotBlank()) { if (talkMode) sendRef[0](said) else input = if (input.isBlank()) said else "$input $said" }
+        }
+    }
+    fun listen() {
+        tts?.stop()
+        val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fa-IR")
+            .putExtra(RecognizerIntent.EXTRA_PROMPT, "بفرمایید")
+        try { mic.launch(i) } catch (e: ActivityNotFoundException) { toast(ctx, "تشخیص گفتار روی این گوشی نصب نیست (برنامهٔ Google)") }
+    }
+
+    /** خروجی فعلی (متن، گزینه‌ها، کارت تأیید) را به‌صورت یک پیام دستیار به گفتگو اضافه می‌کند */
+    fun flush() {
+        val txt = out.trim(); val ch = choices; val pl = plan
+        out = ""; choices = emptyList(); plan = null
+        if (txt.isEmpty() && ch.isEmpty() && pl == null) return
+        messages.add(ChatMsg(false, txt, ch, pl))
+        if (speakOn && txt.isNotEmpty()) speak(txt) else if (speakOn && pl != null) speak(pl.title)
+    }
 
     fun done(p: Plan) {
         plan = null; sure = null
@@ -66,6 +126,13 @@ fun AssistantScreen(vm: AppViewModel) {
         fun has(k: String) = s(k).isNotEmpty()
         if (tool == "request_call" || tool == "call_history") { out = "این مورد از صندوق دستیار (📥) انجام می‌شود."; return }
         val all = vm.orders.value
+        if (tool == "customer_report" || tool == "who_staff") {
+            val query = s("query").ifEmpty { s("name") }
+            if (query.isEmpty()) { out = "نام مشتری را هم بگو."; return }
+            val st = vm.staffMembers.value
+            out = if (tool == "who_staff") Analytics.whoStaff(query, all, st, Jal.today()) else Analytics.report(query, all, st, Jal.today())
+            return
+        }
 
         if (tool == "generate_report") {
             val l = all.filter { !has("month") || it.month == fixDigits(s("month")) }
@@ -147,55 +214,85 @@ fun AssistantScreen(vm: AppViewModel) {
         }
     }
 
-    fun send() {
+    fun send(text: String) {
+        val msg = text.trim()
+        if (msg.isEmpty() || busy) return
         val phones = mutableMapOf<String, String>()
-        val safe = Regex("(\\+98|0)?\\d([ -]?\\d){7,11}").replace(fixDigits(input)) { m ->
+        val safe = Regex("(\\+98|0)?\\d([ -]?\\d){7,11}").replace(fixDigits(msg)) { m ->
             "[PHONE_${phones.size + 1}]".also { phones[it] = m.value.replace(" ", "").replace("-", "") }
         }
-        busy = true; choices = emptyList(); plan = null; out = "…"
+        messages.add(ChatMsg(true, msg))
+        input = ""; busy = true; choices = emptyList(); plan = null; out = ""
         scope.launch {
             val r = withContext(Dispatchers.IO) { askAi(url, token, safe, Jal.today().toString()) }
             busy = false
             if (r.has("tool")) handle(r.getString("tool"), r.optJSONObject("args") ?: JSONObject(), phones)
-            else out = r.optString("error").ifEmpty { r.optString("reply") }
+            else out = r.optString("error").ifEmpty { r.optString("reply") }.ifEmpty { "متوجه نشدم." }
+            flush()
         }
     }
+    sendRef[0] = { t -> send(t) }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (setup) {
+    val listState = rememberLazyListState()
+    LaunchedEffect(messages.size, busy) {
+        val last = messages.size - 1 + (if (busy) 1 else 0)
+        if (last >= 0) listState.animateScrollToItem(last)
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("🤖 دستیار", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            TextButton(onClick = { speakOn = !speakOn; prefs.edit().putBoolean("speak", speakOn).apply(); if (!speakOn) tts?.stop() }) { Text(if (speakOn) "🔊" else "🔇") }
+            TextButton(onClick = { talkMode = !talkMode; prefs.edit().putBoolean("talk", talkMode).apply(); toast(ctx, if (talkMode) "حالت مکالمه: گفته‌ها خودکار ارسال و پاسخ‌ها خوانده می‌شود" else "حالت مکالمه خاموش شد") }) { Text(if (talkMode) "🎙✓" else "🎙") }
+            TextButton(onClick = { tts?.stop(); while (messages.size > 1) messages.removeAt(messages.lastIndex) }) { Text("🧹") }
+            TextButton(onClick = { setup = !setup }) { Text("⚙") }
+        }
+        if (setup) Column(Modifier.padding(horizontal = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             CField(value = url, onValueChange = { url = it }, label = { Text("آدرس Worker") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(value = token, onValueChange = { token = it }, label = { Text("توکن برنامه") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
             Button(onClick = { saveAi(ctx, url, token); setup = false }) { Text("ذخیره") }
-        } else TextButton(onClick = { setup = true }) { Text("تنظیم اتصال") }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            CField(value = input, onValueChange = { input = it }, label = { Text("درخواست کامل را بنویس یا بگو") }, modifier = Modifier.weight(1f))
-            FilledIconButton(onClick = {
-                val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fa-IR")
-                    .putExtra(RecognizerIntent.EXTRA_PROMPT, "بفرمایید")
-                try { mic.launch(i) } catch (e: ActivityNotFoundException) { toast(micCtx, "تشخیص گفتار روی این گوشی نصب نیست (برنامهٔ Google)") }
-            }, modifier = Modifier.size(56.dp)) { Text("🎤") }
         }
-        Button(onClick = { send() }, enabled = !busy && input.isNotBlank() && orders.size >= 0) { Text("ارسال") }
-        Text(out)
-        choices.forEach { (label, act) -> OutlinedButton(onClick = act, modifier = Modifier.fillMaxWidth()) { Text(label) } }
-        plan?.let { p ->
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp)) {
-                    Text(p.title, style = MaterialTheme.typography.titleMedium)
-                    Text(p.info)
-                    Row {
-                        TextButton(onClick = { if (p.delete) sure = p else done(p) }) { Text("تأیید") }
-                        TextButton(onClick = { plan = null; out = "لغو شد؛ چیزی تغییر نکرد." }) { Text("انصراف") }
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 10.dp), state = listState, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(messages) { m ->
+                if (m.user) {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                        Text(m.text, Modifier.clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.primaryContainer).padding(horizontal = 14.dp, vertical = 10.dp).widthIn(max = 300.dp))
+                    }
+                } else Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (m.text.isNotEmpty()) Text(m.text)
+                    if (m.live) m.choices.forEach { (label, act) ->
+                        OutlinedButton(onClick = { m.live = false; act(); flush() }, modifier = Modifier.fillMaxWidth()) { Text(label) }
+                    }
+                    m.plan?.let { p ->
+                        if (m.live) Card(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(12.dp)) {
+                                Text(p.title, style = MaterialTheme.typography.titleMedium)
+                                Text(p.info)
+                                Row {
+                                    TextButton(onClick = { m.live = false; if (p.delete) sure = p else { done(p); flush() } }) { Text("تأیید") }
+                                    TextButton(onClick = { m.live = false; plan = null; out = "لغو شد؛ چیزی تغییر نکرد."; flush() }) { Text("انصراف") }
+                                }
+                            }
+                        }
+                    }
+                    if (m.text.isNotEmpty()) Row {
+                        TextButton(onClick = { speak(m.text) }) { Text("🔊") }
+                        TextButton(onClick = { clip.setText(AnnotatedString(m.text)); toast(ctx, "کپی شد") }) { Text("📋") }
                     }
                 }
             }
+            if (busy) item { Text("…", style = MaterialTheme.typography.titleLarge) }
+        }
+        Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(value = input, onValueChange = { input = it }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(26.dp), maxLines = 4,
+                placeholder = { Text("پیام بنویس یا بگو…") })
+            FilledTonalIconButton(onClick = { listen() }) { Text("🎤") }
+            FilledIconButton(onClick = { send(input) }, enabled = !busy && input.isNotBlank() && orders.size >= 0) { Text("↑") }
         }
     }
     sure?.let { p ->
         AlertDialog(onDismissRequest = { sure = null }, title = { Text("حذف قطعی؟") }, text = { Text("قابل بازگشت نیست.\n${p.info}") },
-            confirmButton = { TextButton(onClick = { done(p) }) { Text("بله، حذف شود", color = MaterialTheme.colorScheme.error) } },
+            confirmButton = { TextButton(onClick = { done(p); flush() }) { Text("بله، حذف شود", color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton(onClick = { sure = null }) { Text("انصراف") } })
     }
 }

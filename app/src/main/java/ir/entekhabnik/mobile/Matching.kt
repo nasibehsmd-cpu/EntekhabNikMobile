@@ -17,6 +17,7 @@ fun hasPhrase(text: String, phrase: String) = phrase.isNotBlank() && " ${normFa(
 private val STOP = words(
     "آقای آقا خانم رو را برای کنسل کنسلی شد کرد کرده لغو ثبت کن کنید فردا امروز پس روز ساعت صبح عصر ظهر شب " +
         "جواب همان و از به در با هم دیگه نظافت راه پله زنگ زدی تماس گرفتی " +
+        "گزارش درباره مورد پرسنل نیرو کیه کیست کی چند بار خدمات خدمت خواسته خواست ماه ها های این آن تاریخچه سابقه چه کدام کدوم " +
         "شنبه یکشنبه دوشنبه سه چهارشنبه پنجشنبه جمعه " + MONTHS.joinToString(" ")
 ).toSet()
 
@@ -41,7 +42,7 @@ fun assignedStaff(field: String, all: List<Staff>): Pair<List<Staff>, List<Strin
     for (raw in field.split(Regex("[،,/+؛;&\\-]|\\s+و\\s+"))) {
         val t = words(raw).filter { it != "آقای" && it != "آقا" && it != "خانم" }.joinToString(" ")
         if (t.isEmpty()) continue
-        val exact = all.filter { normFa(it.name) == t }
+        val exact = all.filter { normFa(it.name) == t || normFa(it.name).replace(" ", "") == t.replace(" ", "") }
         val m = exact.ifEmpty { all.filter { normFa(it.lastName) == t || words(it.name).lastOrNull() == t } }
         if (m.size == 1) found.add(m[0]) else unknown.add(raw.trim())
     }
