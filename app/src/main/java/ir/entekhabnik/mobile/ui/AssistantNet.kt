@@ -47,3 +47,15 @@ fun askAi(url: String, token: String, text: String, today: String): JSONObject =
     val s = if (h.responseCode < 400) h.inputStream else h.errorStream
     JSONObject(s.bufferedReader().use { it.readText() }).put("code", h.responseCode)
 } catch (e: Exception) { JSONObject().put("error", "ارتباط برقرار نشد (اینترنت و آدرس را بررسی کن)") }
+
+/** دریافت صدای MP3 (آرش) از مسیر /tts در همان Worker؛ باید روی رشتهٔ IO صدا زده شود. null = ناموفق */
+fun fetchSpeech(url: String, token: String, text: String): ByteArray? = try {
+    require(url.startsWith("https://"))
+    val h = URL(url.trimEnd('/') + "/tts").openConnection() as HttpURLConnection
+    h.requestMethod = "POST"; h.doOutput = true
+    h.connectTimeout = 15000; h.readTimeout = 60000
+    h.setRequestProperty("Authorization", "Bearer $token")
+    h.setRequestProperty("Content-Type", "application/json")
+    h.outputStream.use { it.write(JSONObject().put("text", text).toString().toByteArray()) }
+    if (h.responseCode == 200 && (h.contentType ?: "").startsWith("audio")) h.inputStream.use { it.readBytes() } else null
+} catch (e: Exception) { null }

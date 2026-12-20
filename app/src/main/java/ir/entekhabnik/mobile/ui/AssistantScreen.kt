@@ -1,6 +1,9 @@
 package ir.entekhabnik.mobile.ui
 
 import android.app.Activity
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.MediaPlayer
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.speech.RecognizerIntent
@@ -25,15 +28,65 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import ir.entekhabnik.mobile.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.io.File
+import java.security.MessageDigest
 import java.util.Locale
+import kotlin.coroutines.resume
 
 private class Plan(val title: String, val info: String, val delete: Boolean = false, val old: Order? = null, val run: () -> Unit)
 
 private fun line(o: Order) = "${o.customer} | ${o.month}، روز ${o.day} ${o.time} | ${o.job} | ${o.staff} | ${money(o.amount)}\n${o.address}" +
     (if (o.registered) " (ثبت‌شده)" else "") + (if (o.notes.isBlank()) "" else "\n${o.notes}")
+
+/** متن را برای صدا آماده و در مرز جمله به تکه‌های کوتاه (حداکثر ~۳۵۰ نویسه) تقسیم می‌کند */
+private fun speechChunks(text: String, max: Int = 350): List<String> {
+    val clean = text.replace("|", "،").replace("📋", "").replace("✅", "").replace("🔊", "").replace("🤖", "")
+        .replace(Regex("(?<=\\d),(?=\\d{3})"), "")      // 15,000,000 ← 15000000
+        .replace(Regex("\\d{9,}"), "")                    // شماره تلفن به سرویس بیرونی نمی‌رود
+        .replace(Regex("\\s*\\n+\\s*"), ". ").trim()
+    val out = mutableListOf<String>()
+    var cur = StringBuilder()
+    for (s in clean.split(Regex("(?<=[.!?؟؛])\\s+"))) {
+        if (cur.isNotEmpty() && cur.length + s.length + 1 > max) { out.add(cur.toString()); cur = StringBuilder() }
+        if (s.length > max) s.chunked(max).forEach { out.add(it) }
+        else { if (cur.isNotEmpty()) cur.append(' '); cur.append(s) }
+    }
+    if (cur.isNotBlank()) out.add(cur.toString())
+    return out.filter { it.isNotBlank() }
+}
+
+/** هر تکهٔ صدا یک بار دریافت و در حافظهٔ پنهان ذخیره می‌شود تا تکرار پاسخ هزینهٔ دوباره نداشته باشد */
+private fun speechFile(c: Context, chunk: String): File {
+    val dir = File(c.cacheDir, "tts").apply { mkdirs() }
+    val name = MessageDigest.getInstance("SHA-256").digest(("arash|$chunk").toByteArray()).joinToString("") { "%02x".format(it) }.take(32)
+    return File(dir, "$name.mp3")
+}
+
+private fun pruneSpeechCache(c: Context) {
+    val files = File(c.cacheDir, "tts").listFiles()?.sortedBy { it.lastModified() } ?: return
+    files.take(maxOf(0, files.size - 60)).forEach { it.delete() }
+}
+
+/** پخش یک فایل MP3 تا پایان (روی رشتهٔ اصلی صدا زده شود)؛ با لغو کوروتین پخش قطع می‌شود */
+private suspend fun playMp3(f: File, hold: (MediaPlayer?) -> Unit) = suspendCancellableCoroutine<Unit> { cont ->
+    val p = MediaPlayer()
+    hold(p)
+    fun finish() { runCatching { p.release() }; hold(null); if (cont.isActive) cont.resume(Unit) }
+    try {
+        p.setAudioAttributes(AudioAttributes.Builder().setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).setUsage(AudioAttributes.USAGE_MEDIA).build())
+        p.setDataSource(f.absolutePath)
+        p.setOnCompletionListener { finish() }
+        p.setOnErrorListener { _, _, _ -> finish(); true }
+        p.setOnPreparedListener { it.start() }
+        p.prepareAsync()
+    } catch (e: Exception) { finish() }
+    cont.invokeOnCancellation { runCatching { p.stop() }; runCatching { p.release() }; hold(null) }
+}
 
 /** یک پیام گفتگو؛ گزینه‌ها و کارت تأیید فقط تا وقتی انتخاب نشده‌اند زنده‌اند */
 private class ChatMsg(val user: Boolean, val text: String, val choices: List<Pair<String, () -> Unit>> = emptyList(), val plan: Plan? = null) {
@@ -54,6 +107,7 @@ fun AssistantScreen(vm: AppViewModel) {
     var input by remember { mutableStateOf("") }
     var speakOn by remember { mutableStateOf(prefs.getBoolean("speak", true)) }
     var talkMode by remember { mutableStateOf(prefs.getBoolean("talk", false)) }
+    var arashOn by remember { mutableStateOf(prefs.getBoolean("arash", true)) }   // صدای آرش؛ خاموش = صدای گوشی
     val messages = remember {
         mutableStateListOf(ChatMsg(false, "سلام! چه کمکی از من برمی‌آید؟\nمثلاً: «گزارش دربارهٔ ولی زاده کارخانه»، «پرسنل کار ولی زاده کارخانه کیه؟» یا «سفارش‌های احمدی را نشان بده».\nمی‌توانید با 🎤 هم بگویید."))
     }
@@ -75,16 +129,49 @@ fun AssistantScreen(vm: AppViewModel) {
                 var r = e.setLanguage(Locale("fa", "IR"))
                 if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) r = e.setLanguage(Locale("fa"))
                 ttsOk = r != TextToSpeech.LANG_MISSING_DATA && r != TextToSpeech.LANG_NOT_SUPPORTED
-                if (!ttsOk) toast(ctx, "صدای فارسی روی این گوشی نصب نیست (تنظیمات ← تبدیل متن به گفتار)")
+                if (!ttsOk && !arashOn) toast(ctx, "صدای فارسی روی این گوشی نصب نیست (تنظیمات ← تبدیل متن به گفتار)")
             }
         }
         tts = engine
         onDispose { engine?.stop(); engine?.shutdown() }
     }
-    fun speak(t: String) {
+    fun speakAndroid(t: String) {
         val e = tts
         if (e == null || !ttsOk) { toast(ctx, "صدای فارسی آماده نیست"); return }
         e.speak(t.replace("|", "،").replace("📋", "").replace("✅", "").take(1500), TextToSpeech.QUEUE_FLUSH, null, "enik")
+    }
+
+    val playing = remember { arrayOfNulls<MediaPlayer>(1) }
+    val speakJob = remember { arrayOfNulls<Job>(1) }
+    fun stopSpeech() {
+        speakJob[0]?.cancel(); speakJob[0] = null
+        playing[0]?.let { runCatching { it.stop() }; runCatching { it.release() } }; playing[0] = null
+        tts?.stop()
+    }
+    DisposableEffect(Unit) { onDispose { stopSpeech() } }
+
+    /** صدای آرش از Worker؛ اگر در دسترس نبود، ادامهٔ متن با صدای گوشی خوانده می‌شود */
+    fun speak(t: String) {
+        stopSpeech()
+        if (!arashOn || url.isBlank() || token.isBlank()) { speakAndroid(t); return }
+        val chunks = speechChunks(t.take(1500))
+        if (chunks.isEmpty()) return
+        speakJob[0] = scope.launch {
+            var failedAt = -1
+            for ((i, ch) in chunks.withIndex()) {
+                val f = speechFile(ctx, ch)
+                if (!f.exists() || f.length() < 500) {
+                    val bytes = withContext(Dispatchers.IO) { fetchSpeech(url, token, ch) }
+                    if (bytes == null || bytes.size < 500) { failedAt = i; break }
+                    withContext(Dispatchers.IO) { f.writeBytes(bytes); pruneSpeechCache(ctx) }
+                } else f.setLastModified(System.currentTimeMillis())
+                playMp3(f) { playing[0] = it }
+            }
+            if (failedAt >= 0) {
+                toast(ctx, "صدای آرش در دسترس نبود؛ با صدای گوشی خوانده می‌شود")
+                speakAndroid(chunks.drop(failedAt).joinToString(" "))
+            }
+        }
     }
 
     val mic = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
@@ -94,7 +181,7 @@ fun AssistantScreen(vm: AppViewModel) {
         }
     }
     fun listen() {
-        tts?.stop()
+        stopSpeech()
         val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fa-IR")
@@ -242,9 +329,10 @@ fun AssistantScreen(vm: AppViewModel) {
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("🤖 دستیار", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            TextButton(onClick = { speakOn = !speakOn; prefs.edit().putBoolean("speak", speakOn).apply(); if (!speakOn) tts?.stop() }) { Text(if (speakOn) "🔊" else "🔇") }
+            TextButton(onClick = { speakOn = !speakOn; prefs.edit().putBoolean("speak", speakOn).apply(); if (!speakOn) stopSpeech() }) { Text(if (speakOn) "🔊" else "🔇") }
+            TextButton(onClick = { arashOn = !arashOn; prefs.edit().putBoolean("arash", arashOn).apply(); toast(ctx, if (arashOn) "صدای آرش روشن شد" else "صدای گوشی فعال شد") }) { Text(if (arashOn) "آرش" else "📱") }
             TextButton(onClick = { talkMode = !talkMode; prefs.edit().putBoolean("talk", talkMode).apply(); toast(ctx, if (talkMode) "حالت مکالمه: گفته‌ها خودکار ارسال و پاسخ‌ها خوانده می‌شود" else "حالت مکالمه خاموش شد") }) { Text(if (talkMode) "🎙✓" else "🎙") }
-            TextButton(onClick = { tts?.stop(); while (messages.size > 1) messages.removeAt(messages.lastIndex) }) { Text("🧹") }
+            TextButton(onClick = { stopSpeech(); while (messages.size > 1) messages.removeAt(messages.lastIndex) }) { Text("🧹") }
             TextButton(onClick = { setup = !setup }) { Text("⚙") }
         }
         if (setup) Column(Modifier.padding(horizontal = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

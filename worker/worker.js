@@ -12,9 +12,31 @@ const TOOLS = [
 ].map(([name, description]) => ({ type: "function", function: { name, description,
   parameters: { type: "object", properties: Object.fromEntries(F.map(f => [f, { type: "string" }])) } } }));
 const json = (o, status = 200) => Response.json(o, { status });
+
+// صدای «آرش» از Voicefinder؛ کلید فقط در Secret به نام VOICEFINDER_API_KEY است
+const VF_BASE = "https://api.voicefinder.io/v1";
+const VF_VOICE = "3f8bb251-b4a4-456a-902f-8aa2d71e7643";
+
+async function tts(req, env) {
+  if (!env.VOICEFINDER_API_KEY) return json({ error: "کلید Voicefinder تنظیم نشده است" }, 503);
+  let text = "";
+  try { text = String((await req.json()).text ?? "").trim(); } catch { return json({ error: "درخواست نامعتبر" }, 400); }
+  if (!text || text.length > 600) return json({ error: "متن خالی یا بیش از ۶۰۰ نویسه است" }, 400);
+  const call = (withLang) => fetch(`${VF_BASE}/text-to-speech/${VF_VOICE}`, {
+    method: "POST",
+    headers: { "x-api-key": env.VOICEFINDER_API_KEY, "content-type": "application/json" },
+    body: JSON.stringify(withLang ? { text, language: "fa", output_format: "mp3" } : { text, output_format: "mp3" })
+  });
+  let r = await call(true);
+  // اگر سرویس کد زبان را نپذیرفت، یک بار بدون آن (تشخیص خودکار زبان) تلاش می‌شود
+  if (r.status === 400 || r.status === 422) r = await call(false);
+  if (!r.ok) return json({ error: "سرویس صدا پاسخ نداد", code: r.status }, r.status === 429 ? 429 : 502);
+  return new Response(r.body, { headers: { "content-type": "audio/mpeg", "cache-control": "no-store" } });
+}
 export default {
   async fetch(req, env) {
     if (req.method !== "POST" || !env.APP_TOKEN || req.headers.get("Authorization") !== "Bearer " + env.APP_TOKEN) return json({ error: "دسترسی غیرمجاز" }, 401);
+    if (new URL(req.url).pathname === "/tts") return tts(req, env);
     try {
       const { text, today } = await req.json();
       if (!text || text.length > 600) return json({ error: "متن خالی یا بیش از حد بلند است" }, 400);
