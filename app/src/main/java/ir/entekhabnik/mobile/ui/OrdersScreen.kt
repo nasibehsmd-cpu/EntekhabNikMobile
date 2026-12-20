@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -41,6 +42,19 @@ val ORDER_COLS = listOf(
 /** رنگ ملایم هر ماه، مثل رنگ زمینهٔ برگه‌های ماهانهٔ اکسل */
 val MONTH_TINTS = listOf(0xFFFFCCFF, 0xFFDDEBF7, 0xFFFFF2CC, 0xFFE2EFDA, 0xFFFCE4D6, 0xFFD9E1F2,
     0xFFEDEDED, 0xFFE4DFEC, 0xFFDAEEF3, 0xFFF2DCDB, 0xFFEBF1DE, 0xFFFDE9D9).map { Color(it) }
+
+/** رنگ‌های اصلی شیت؛ صفر = رنگ خودکار ماه */
+private val SHEET_COLORS = listOf(0xFFFFC7CE, 0xFFF8CBAD, 0xFFFFF2CC, 0xFFC6E0B4, 0xFFBDD7EE, 0xFFD9C3F0, 0xFFFFCCFF, 0xFFD9D9D9).map { it.toInt() }
+
+@Composable
+private fun SheetPalette(selected: Int, onPick: (Int) -> Unit) {
+    Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.padding(3.dp).size(34.dp).border(if (selected == 0) 2.dp else 1.dp, if (selected == 0) Color.Black else Color.Gray).clickable { onPick(0) }, contentAlignment = Alignment.Center) { Text("خودکار", fontSize = 9.sp) }
+        SHEET_COLORS.forEach { c ->
+            Box(Modifier.padding(3.dp).size(34.dp).background(Color(c)).border(if (selected == c) 2.dp else 1.dp, if (selected == c) Color.Black else Color.Gray).clickable { onPick(c) })
+        }
+    }
+}
 
 @Composable
 private fun GridCell(t: String, w: Int, onClick: (() -> Unit)?) {
@@ -102,10 +116,18 @@ fun OrdersScreen(vm: AppViewModel, registered: Boolean, onOpen: (Long) -> Unit) 
             } catch (e: Exception) { toast(ctx, "خواندن فایل ناموفق: ${e.message ?: "فایل اکسل معتبر نیست"}") }
         }
     }
+    // شیت‌های ساخته‌شده (حتی خالی) و رنگ هر شیت
+    var sheets by remember { mutableStateOf(RegSheets.load(ctx)) }
+    var newSheet by remember { mutableStateOf(false) }
+    var colorSheet by remember { mutableStateOf(false) }
+    val tabMonths = if (registered) (months + sheets.map { it.label }).distinct().sortedBy { l -> Jal.base(l, "1")?.key ?: 0 } else months
+    fun sheetColor(label: String): Color =
+        sheets.firstOrNull { it.label == label }?.color?.takeIf { it != 0 }?.let { Color(it) }
+            ?: MONTH_TINTS[((Jal.base(label, "1")?.m ?: 1) - 1).coerceIn(0, 11)]
     val curLabel = "${MONTHS[tdy.m - 1]} ${tdy.y}"
     val selMonth = if (!registered) month else when (month) {
         "*" -> ""
-        "" -> if (curLabel in months) curLabel else (months.lastOrNull() ?: "")
+        "" -> if (curLabel in tabMonths) curLabel else (tabMonths.lastOrNull() ?: "")
         else -> month
     }
     val cols = if (registered) REG_COLS else ORDER_COLS
@@ -136,13 +158,23 @@ fun OrdersScreen(vm: AppViewModel, registered: Boolean, onOpen: (Long) -> Unit) 
             ) { Text("📋 چسباندن از اکسل") }
         }
         if (registered) {
-            val tabs = months + "همه"
+            val tabs = tabMonths + "همه"
             val idx = if (selMonth.isEmpty()) tabs.lastIndex else tabs.indexOf(selMonth).coerceAtLeast(0)
             ScrollableTabRow(selectedTabIndex = idx.coerceIn(0, tabs.lastIndex), edgePadding = 0.dp) {
-                tabs.forEachIndexed { i, t -> Tab(selected = i == idx, onClick = { month = if (t == "همه") "*" else t }, text = { Text(t) }) }
+                tabs.forEachIndexed { i, t ->
+                    Tab(
+                        selected = i == idx, onClick = { month = if (t == "همه") "*" else t },
+                        modifier = Modifier.background(if (t == "همه") Color(0xFFEEEEEE) else sheetColor(t).copy(alpha = if (i == idx) 1f else 0.55f)),
+                        text = { Text(t, fontWeight = if (i == idx) FontWeight.Bold else FontWeight.Normal, color = Color.Black) }
+                    )
+                }
             }
             Row(Modifier.horizontalScroll(rememberScrollState())) {
                 TextButton(onClick = { showNew = true }) { Text("➕ ردیف جدید") }
+                TextButton(onClick = { newSheet = true }) { Text("🗂 شیت جدید") }
+                if (selMonth.isNotEmpty()) TextButton(onClick = { colorSheet = true }) { Text("🎨 رنگ شیت") }
+                if (selMonth.isNotEmpty() && sheets.any { it.label == selMonth } && orders.none { monthLabel(it) == selMonth })
+                    TextButton(onClick = { sheets = sheets.filter { it.label != selMonth }; RegSheets.save(ctx, sheets); month = "" }) { Text("🗑 حذف شیت خالی") }
                 TextButton(onClick = { wbPick.launch(arrayOf("*/*")) }) { Text("📥 ورود همهٔ ماه‌ها (اکسل)") }
                 TextButton(onClick = {
                     val t = clip.getText()?.text.orEmpty()
@@ -198,7 +230,7 @@ fun OrdersScreen(vm: AppViewModel, registered: Boolean, onOpen: (Long) -> Unit) 
                 LazyColumn(Modifier.weight(1f)) {
                     itemsIndexed(list, key = { _, o -> o.id }) { idx, o ->
                         if (registered) {
-                            val tint = MONTH_TINTS[((Jal.base(o.month, o.day)?.m ?: 1) - 1).coerceIn(0, 11)]
+                            val tint = sheetColor(monthLabel(o))
                             // با عوض‌شدن روز، خط جداکنندهٔ پررنگ (گروه‌های روز در برگهٔ اکسل)
                             if (idx > 0 && list[idx - 1].day != o.day) Divider(thickness = 2.dp, color = Color(0xFF444444))
                             Row(Modifier.background(tint)) {
@@ -311,7 +343,43 @@ fun OrdersScreen(vm: AppViewModel, registered: Boolean, onOpen: (Long) -> Unit) 
         }
     }
 
-    if (showNew) NewRegisteredDialog({ showNew = false }) { o -> vm.addRegistered(o); showNew = false; toast(ctx, "ردیف جدید ثبت شد") }
+    if (newSheet) {
+        var mName by remember { mutableStateOf(MONTHS[tdy.m % 12]) }
+        var yr by remember { mutableStateOf((if (tdy.m == 12) tdy.y + 1 else tdy.y).toString()) }
+        var col by remember { mutableStateOf(0) }
+        AlertDialog(onDismissRequest = { newSheet = false }, title = { Text("شیت جدید") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Dropdown("ماه", mName, MONTHS, { mName = it })
+                    CField(value = yr, onValueChange = { yr = it }, label = { Text("سال") }, singleLine = true)
+                    Text("رنگ شیت:")
+                    SheetPalette(col) { col = it }
+                }
+            },
+            confirmButton = { TextButton(onClick = {
+                val y = fixDigits(yr).trim().toIntOrNull()
+                if (y == null || y !in 1300..1600) toast(ctx, "سال درست نیست")
+                else {
+                    val label = "$mName $y"
+                    if (label !in tabMonths) { sheets = sheets + SheetInfo(label, col); RegSheets.save(ctx, sheets) }
+                    else toast(ctx, "این شیت از قبل هست")
+                    month = label; newSheet = false
+                }
+            }) { Text("ساخت") } },
+            dismissButton = { TextButton(onClick = { newSheet = false }) { Text("انصراف") } })
+    }
+    if (colorSheet && selMonth.isNotEmpty()) AlertDialog(onDismissRequest = { colorSheet = false }, title = { Text("رنگ شیت «$selMonth»") },
+        text = { SheetPalette(sheets.firstOrNull { it.label == selMonth }?.color ?: 0) { c ->
+            sheets = sheets.filter { it.label != selMonth } + SheetInfo(selMonth, c); RegSheets.save(ctx, sheets); colorSheet = false
+        } },
+        confirmButton = { TextButton(onClick = { colorSheet = false }) { Text("بستن") } })
+    // ردیف تازه به‌طور پیش‌فرض در تاریخ شیت انتخاب‌شده ثبت می‌شود
+    val sheetDate = selMonth.split(" ").let { p ->
+        val mi = MONTHS.indexOf(p.getOrNull(0) ?: "") + 1
+        val y = p.getOrNull(1)?.toIntOrNull()
+        if (selMonth.isNotEmpty() && mi > 0 && y != null && !(y == tdy.y && mi == tdy.m)) "%d/%02d/01".format(java.util.Locale.US, y, mi) else Jal.today().toString()
+    }
+    if (showNew) NewRegisteredDialog({ showNew = false }, sheetDate) { o -> vm.addRegistered(o); showNew = false; toast(ctx, "ردیف جدید ثبت شد") }
 
     if (showNewCustomer) NewCustomerDialog(all, { showNewCustomer = false }) { o ->
         vm.addCustomer(o); showNewCustomer = false; toast(ctx, "مشتری جدید در سفارش‌ها ثبت شد")

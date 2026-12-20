@@ -12,8 +12,8 @@ android {
         applicationId = "ir.entekhabnik.mobile"
         minSdk = 26
         targetSdk = 34
-        versionCode = 50
-        versionName = "0.9.16"
+        versionCode = 51
+        versionName = "0.9.17"
     }
     // کلید امضا فقط از متغیرهای محیطی (GitHub Secrets) خوانده می‌شود
     signingConfigs {

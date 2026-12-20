@@ -13,13 +13,13 @@ import ir.entekhabnik.mobile.*
 
 /** ثبت یک ردیف تازه برای آدرس جدید در «ثبت‌شده‌ها» (بدون نیاز به سفارش قبلی) */
 @Composable
-fun NewRegisteredDialog(onDismiss: () -> Unit, onOk: (Order) -> Unit) {
+fun NewRegisteredDialog(onDismiss: () -> Unit, defaultDate: String = Jal.today().toString(), onOk: (Order) -> Unit) {
     val ctx = LocalContext.current
     var name by remember { mutableStateOf("") }
     var addr by remember { mutableStateOf("") }
     var mobile by remember { mutableStateOf("") }
     var landline by remember { mutableStateOf("") }
-    var date by remember { mutableStateOf(Jal.today().toString()) }
+    var date by remember { mutableStateOf(defaultDate) }
     var time by remember { mutableStateOf("") }
     var amount by remember { mutableStateOf("") }
     var account by remember { mutableStateOf("") }
