@@ -99,7 +99,7 @@ interface AppDao {
     @Query("DELETE FROM staff WHERE name = :name") suspend fun deleteStaff(name: String)
     @Query("DELETE FROM staff") suspend fun clearStaff()
     @Query("UPDATE orders SET code = :code WHERE id = :id") suspend fun setCode(id: Long, code: String)
-    @Query("UPDATE orders SET code = :new WHERE registered = 1 AND code = :old") suspend fun replaceCode(old: String, new: String)
+    @Query("UPDATE orders SET code = :newCode WHERE registered = 1 AND code = :old") suspend fun replaceCode(old: String, newCode: String)
     @Query("SELECT * FROM replies") suspend fun repliesNow(): List<Reply>
     @Query("DELETE FROM replies") suspend fun clearReplies()
 
