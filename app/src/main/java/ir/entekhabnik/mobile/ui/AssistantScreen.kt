@@ -10,6 +10,18 @@ import android.speech.RecognizerIntent
 import android.speech.tts.TextToSpeech
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.sp
+import ir.entekhabnik.mobile.ui.theme.Blush
+import ir.entekhabnik.mobile.ui.theme.Navy
+import ir.entekhabnik.mobile.ui.theme.RoseSoft
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -107,10 +119,11 @@ fun AssistantScreen(vm: AppViewModel) {
     var input by remember { mutableStateOf("") }
     var speakOn by remember { mutableStateOf(prefs.getBoolean("speak", true)) }
     var talkMode by remember { mutableStateOf(prefs.getBoolean("talk", false)) }
+    var aiName by remember { mutableStateOf(AiMemory.name(ctx)) }
+    var userText by remember { mutableStateOf("") }
+    var lastIds by remember { mutableStateOf<List<Long>>(emptyList()) }
     var arashOn by remember { mutableStateOf(prefs.getBoolean("arash", true)) }   // صدای آرش؛ خاموش = صدای گوشی
-    val messages = remember {
-        mutableStateListOf(ChatMsg(false, "سلام! چه کمکی از من برمی‌آید؟\nمثلاً: «گزارش دربارهٔ ولی زاده کارخانه»، «پرسنل کار ولی زاده کارخانه کیه؟» یا «سفارش‌های احمدی را نشان بده».\nمی‌توانید با 🎤 هم بگویید."))
-    }
+    val messages = remember { mutableStateListOf<ChatMsg>() }
     var out by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var choices by remember { mutableStateOf(listOf<Pair<String, () -> Unit>>()) }
@@ -204,29 +217,43 @@ fun AssistantScreen(vm: AppViewModel) {
         else { p.run(); out = "انجام شد ✅" }
     }
 
-    fun handle(tool: String, a: JSONObject, phones: Map<String, String>) {
+    suspend fun handle(tool: String, a: JSONObject, phones: Map<String, String>) {
         fun s(k: String): String {
             var v = a.optString(k).trim()
             phones.forEach { (p, n) -> v = v.replace(p, n) }
             return v
         }
         fun has(k: String) = s(k).isNotEmpty()
-        if (tool == "request_call" || tool == "call_history") { out = "این مورد از صندوق دستیار (📥) انجام می‌شود."; return }
         val all = vm.orders.value
-        if (tool == "customer_report" || tool == "who_staff") {
-            val query = s("query").ifEmpty { s("name") }
-            if (query.isEmpty()) { out = "نام مشتری را هم بگو."; return }
-            val st = vm.staffMembers.value
-            out = if (tool == "who_staff") Analytics.whoStaff(query, all, st, Jal.today()) else Analytics.report(query, all, st, Jal.today())
-            return
-        }
+        val st = vm.staffMembers.value
+        val today = Jal.today()
+        val raw = userText   // متن اصلی کاربر با شمارهٔ واقعی؛ تاریخ، شماره و نام‌ها را خود برنامه از آن می‌خواند
 
-        if (tool == "generate_report") {
-            val l = all.filter { !has("month") || it.month == fixDigits(s("month")) }
-            val reg = l.filter { it.registered }
-            out = "ردیف‌ها: ${l.size}\nثبت‌شده: ${reg.size}\nجمع مبلغ ثبت‌شده: ${money(reg.sumOf { it.amount })} ریال\nکنسل: ${l.count { it.cancelled }}\n" +
-                reg.groupingBy { it.job.ifBlank { "نامشخص" } }.eachCount().entries.joinToString("\n") { "${it.key}: ${it.value}" }
-            return
+        // ---- حافظه: اسم دستیار و یادداشت‌ها ----
+        if (tool == "set_name") {
+            val nm = s("name").trim(' ', '«', '»', '"', '.', '،')
+            if (nm.isBlank() || nm.length > 30) { out = "اسم جدید را بگو؛ مثلاً «از این به بعد اسمت فرید است»."; return }
+            AiMemory.setName(ctx, nm); aiName = nm
+            out = "باشه؛ از حالا اسم من «$nm» است و یادم می‌ماند."; return
+        }
+        if (tool == "remember_note") {
+            val note = s("notes").ifEmpty { raw }
+            if (note.isBlank()) { out = "چه چیزی را یادداشت کنم؟"; return }
+            AiMemory.addNote(ctx, note); out = "یادداشت شد ✅"; return
+        }
+        if (tool == "request_call" || tool == "call_history") { out = "این مورد از صندوق دستیار (📥) انجام می‌شود."; return }
+
+        // ---- تحلیل‌هایی که مشتری مشخص نمی‌خواهند ----
+        when (tool) {
+            "top_customers" -> { out = AiBrain.topCustomers(s("staff"), raw, all, st, today); return }
+            "staff_report" -> { out = AiBrain.staffReport(s("staff"), raw, all, st, today); return }
+            "month_report", "generate_report" -> { out = AiBrain.monthReport(s("month"), raw, all, st, today); return }
+            "account_balance" -> {
+                val l = AppDb.get(ctx).ledger()
+                val rows = withContext(Dispatchers.IO) { l.rowsNow() }
+                val people = withContext(Dispatchers.IO) { l.peopleNow() }
+                out = AiBrain.accountBalance(s("staff").ifEmpty { s("query") }, raw, rows, people); return
+            }
         }
         if (tool == "create_customer") {
             val d = Jal.today()
@@ -242,11 +269,18 @@ fun AssistantScreen(vm: AppViewModel) {
             return
         }
 
-        val q = normSearch(s("query").ifEmpty { s("name") })
-        if (q.isEmpty()) { out = "نام مشتری را هم بگو."; return }
-        val groups = mutableListOf<MutableList<Order>>()
-        all.filter { normSearch("${it.customer} ${it.address} ${it.mobile} ${it.landline}").contains(q) }.forEach { o ->
-            groups.firstOrNull { sameCustomer(it[0], o) }?.add(o) ?: groups.add(mutableListOf(o))
+        // ---- یافتن مشتری: نام، بخشی از آدرس، شماره، یا «اینو» (مشتری قبلی گفتگو) ----
+        val query = s("query").ifEmpty { s("name") }
+        var groups = AiBrain.find(query, all)
+        if (groups.isEmpty()) groups = AiBrain.find(raw, all)
+        if (groups.isEmpty() && (query.isEmpty() || AiBrain.refersToLast(raw)) && lastIds.isNotEmpty()) {
+            val g = all.filter { it.id in lastIds }
+            if (g.isNotEmpty()) groups = listOf(g)
+        }
+        if (groups.isEmpty()) {
+            out = if (query.isEmpty() && lastIds.isEmpty()) "نام مشتری را هم بگو (یا شمارهٔ او را)."
+            else "مشتری‌ای با این مشخصات پیدا نشد؛ نام یا بخشی از آدرس یا شماره را بگو."
+            return
         }
 
         fun orderFor(rows: List<Order>) {
@@ -276,28 +310,78 @@ fun AssistantScreen(vm: AppViewModel) {
             plan = Plan("ویرایش سفارش؟", "قبل:\n${line(o)}\n\nبعد:\n${line(n)}", old = o) { vm.update(o.id) { n } }
         }
 
+        // ثبت برای چند تاریخ فقط با نام مشتری: آدرس، پرسنل، ساعت و مبلغ از آخرین سفارش همان مشتری می‌آید
+        suspend fun registerFlow(g: List<Order>) {
+            val dates = AiBrain.parseDates(raw, today)
+            if (dates.isEmpty()) { out = "تاریخ‌ها را بگو؛ مثلاً «۵ و ۱۲ و ۱۹ و ۲۶ دی»."; return }
+            val p = AiBrain.planRegister(g, raw, dates, st, all)
+            if (p.orders.isEmpty()) { out = p.note; return }
+            val dao = AppDb.get(ctx).dao()
+            val ids = withContext(Dispatchers.IO) {
+                val before = dao.ordersNow().map { it.id }.toSet()
+                dao.insertOrders(p.orders)
+                dao.ordersNow().filter { it.id !in before }.map { it.id }
+            }
+            out = "✅ ${p.orders.size} سفارش ثبت شد.\n${p.note}"
+            choices = listOf("↩ برگردان (حذف همین ${p.orders.size} سفارش)" to { vm.deleteMany(ids); out = "برگردانده شد؛ آن سفارش‌ها حذف شدند." })
+        }
+
+        fun cancelFlow(g: List<Order>) {
+            val reg = g.filter { it.registered && !it.cancelled }
+            val dates = AiBrain.parseDates(raw, today)
+            fun key(o: Order) = Jal.base(o.month, o.day)?.key ?: 0
+            val cands = (if (dates.isNotEmpty()) reg.filter { o -> dates.any { it.key == key(o) } } else reg.filter { key(it) >= today.key }).sortedBy { key(it) }
+            when {
+                cands.isEmpty() -> out = "سفارش ثبت‌شدهٔ قابل لغوی پیدا نشد" + if (dates.isNotEmpty()) " در تاریخ‌های گفته‌شده." else " (از امروز به بعد)."
+                dates.isEmpty() && cands.map { key(it) }.distinct().size > 1 -> {
+                    out = "این مشتری چند سفارش پیش‌رو دارد؛ کدام لغو شود؟"
+                    choices = cands.take(8).map { o -> line(o) to { plan = Plan("لغو سفارش؟", line(o), old = o) { vm.cancelOrder(o) } } }
+                }
+                else -> plan = Plan("لغو ${cands.size} سفارش؟", cands.joinToString("\n\n") { line(it) }) { cands.forEach { vm.cancelOrder(it) } }
+            }
+        }
+
         fun pick(rows: List<Order>) {
             choices = emptyList()
             when (tool) {
-                "create_order" -> orderFor(rows)
-                "cancel_order" -> {
-                    out = "کدام سفارش لغو شود؟"
-                    choices = rows.filter { it.registered }.map { o -> line(o) to {
-                        choices = emptyList(); plan = Plan("لغو سفارش؟", line(o), old = o) { vm.cancelOrder(o) }
-                    } }
-                }
                 "update_order", "delete_order" -> {
                     out = "کدام ردیف؟"
                     choices = rows.map { o -> line(o) to { choices = emptyList(); change(o) } }
                 }
-                else -> out = rows.joinToString("\n\n") { line(it) }
+                else -> out = rows.takeLast(10).joinToString("\n\n") { line(it) }
             }
         }
 
-        when (groups.size) {
-            0 -> out = "مشتری‌ای پیدا نشد."
-            1 -> pick(groups[0])
-            else -> { out = "چند مشتری پیدا شد؛ انتخاب کن:"; choices = groups.map { g -> "${g[0].customer}\n${g[0].address}" to { pick(g) } } }
+        suspend fun runFor(g: List<Order>) {
+            lastIds = g.map { it.id }
+            choices = emptyList()
+            when (tool) {
+                "customer_report" -> out = Analytics.reportGroups(listOf(g), st, today)
+                "who_staff" -> out = Analytics.whoStaffGroups(listOf(g), st, today)
+                "customer_info" -> out = AiBrain.customerInfo(listOf(g), s("field"), raw, st, today)
+                "register_dates" -> registerFlow(g)
+                "create_order" -> if (AiBrain.parseDates(raw, today).isNotEmpty()) registerFlow(g) else orderFor(g)
+                "cancel_order" -> cancelFlow(g)
+                else -> pick(g)
+            }
+        }
+
+        val readOnly = tool in setOf("customer_report", "who_staff", "customer_info", "search_customer", "get_customer_orders")
+        when {
+            groups.size == 1 -> runFor(groups[0])
+            readOnly && groups.size <= 3 -> {
+                lastIds = groups[0].map { it.id }
+                out = when (tool) {
+                    "customer_report" -> Analytics.reportGroups(groups, st, today)
+                    "who_staff" -> Analytics.whoStaffGroups(groups, st, today)
+                    "customer_info" -> AiBrain.customerInfo(groups, s("field"), raw, st, today)
+                    else -> groups.joinToString("\n\n") { g -> g.takeLast(6).joinToString("\n\n") { line(it) } }
+                }
+            }
+            else -> {
+                out = "چند مشتری مشابه پیدا شد؛ کدام؟"
+                choices = groups.take(8).map { g -> "${g[0].customer} — ${g[0].address}" to { scope.launch { runFor(g); flush() }; Unit } }
+            }
         }
     }
 
@@ -309,9 +393,10 @@ fun AssistantScreen(vm: AppViewModel) {
             "[PHONE_${phones.size + 1}]".also { phones[it] = m.value.replace(" ", "").replace("-", "") }
         }
         messages.add(ChatMsg(true, msg))
+        userText = msg
         input = ""; busy = true; choices = emptyList(); plan = null; out = ""
         scope.launch {
-            val r = withContext(Dispatchers.IO) { askAi(url, token, safe, Jal.today().toString()) }
+            val r = withContext(Dispatchers.IO) { askAi(url, token, safe, Jal.today().toString(), AiMemory.context(ctx, vm.orders.value.firstOrNull { it.id in lastIds }?.customer ?: "")) }
             busy = false
             if (r.has("tool")) handle(r.getString("tool"), r.optJSONObject("args") ?: JSONObject(), phones)
             else out = r.optString("error").ifEmpty { r.optString("reply") }.ifEmpty { "متوجه نشدم." }
@@ -325,57 +410,130 @@ fun AssistantScreen(vm: AppViewModel) {
         val last = messages.size - 1 + (if (busy) 1 else 0)
         if (last >= 0) listState.animateScrollToItem(last)
     }
+    val suggestions = listOf("گزارش آذر", "مشتریان جانی", "حساب پاشایی", "گزارش ولی زاده", "پرسنل کار ولی زاده کیه؟")
+    val canSend = !busy && input.isNotBlank()
 
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("🤖 دستیار", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            TextButton(onClick = { speakOn = !speakOn; prefs.edit().putBoolean("speak", speakOn).apply(); if (!speakOn) stopSpeech() }) { Text(if (speakOn) "🔊" else "🔇") }
-            TextButton(onClick = { arashOn = !arashOn; prefs.edit().putBoolean("arash", arashOn).apply(); toast(ctx, if (arashOn) "صدای آرش روشن شد" else "صدای گوشی فعال شد") }) { Text(if (arashOn) "آرش" else "📱") }
-            TextButton(onClick = { talkMode = !talkMode; prefs.edit().putBoolean("talk", talkMode).apply(); toast(ctx, if (talkMode) "حالت مکالمه: گفته‌ها خودکار ارسال و پاسخ‌ها خوانده می‌شود" else "حالت مکالمه خاموش شد") }) { Text(if (talkMode) "🎙✓" else "🎙") }
-            TextButton(onClick = { stopSpeech(); while (messages.size > 1) messages.removeAt(messages.lastIndex) }) { Text("🧹") }
-            TextButton(onClick = { setup = !setup }) { Text("⚙") }
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        // ---------- هدر سرمه‌ای ----------
+        Surface(color = Navy, shape = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp), shadowElevation = 10.dp) {
+            Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(52.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) { RobotAvatar(42.dp) }
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(aiName, color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    Text(if (busy) "در حال فکر کردن…" else "🟢 آنلاین؛ آمادهٔ پاسخ", color = RoseSoft, fontSize = 11.sp)
+                }
+                TextButton(onClick = { speakOn = !speakOn; prefs.edit().putBoolean("speak", speakOn).apply(); if (!speakOn) stopSpeech() }) { Text(if (speakOn) "🔊" else "🔇", color = Color.White) }
+                TextButton(onClick = { arashOn = !arashOn; prefs.edit().putBoolean("arash", arashOn).apply(); toast(ctx, if (arashOn) "صدای آرش روشن شد" else "صدای گوشی فعال شد") }) { Text(if (arashOn) "آرش" else "📱", color = Color.White) }
+                TextButton(onClick = { talkMode = !talkMode; prefs.edit().putBoolean("talk", talkMode).apply(); toast(ctx, if (talkMode) "حالت مکالمه: گفته‌ها خودکار ارسال و پاسخ‌ها خوانده می‌شود" else "حالت مکالمه خاموش شد") }) { Text(if (talkMode) "🎙✓" else "🎙", color = Color.White) }
+                TextButton(onClick = { stopSpeech(); messages.clear() }) { Text("🧹", color = Color.White) }
+                TextButton(onClick = { setup = !setup }) { Text("⚙", color = Color.White) }
+            }
         }
-        if (setup) Column(Modifier.padding(horizontal = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            CField(value = url, onValueChange = { url = it }, label = { Text("آدرس Worker") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(value = token, onValueChange = { token = it }, label = { Text("توکن برنامه") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
-            Button(onClick = { saveAi(ctx, url, token); setup = false }) { Text("ذخیره") }
+        if (setup) Card(Modifier.fillMaxWidth().padding(12.dp), elevation = CardDefaults.cardElevation(6.dp)) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                CField(value = url, onValueChange = { url = it }, label = { Text("آدرس Worker") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = token, onValueChange = { token = it }, label = { Text("توکن برنامه") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                Button(onClick = { saveAi(ctx, url, token); setup = false }) { Text("ذخیره") }
+                Text("🧠 حافظه — اسم فعلی: $aiName" + AiMemory.aliases(ctx).filter { it != aiName }.takeLast(5).let { if (it.isEmpty()) "" else " | اسم‌های قبلی: ${it.joinToString("، ")}" } +
+                    " | یادداشت‌ها: ${AiMemory.notes(ctx).size}", fontSize = 12.sp)
+                OutlinedButton(onClick = { AiMemory.clear(ctx); aiName = AiMemory.name(ctx); toast(ctx, "حافظهٔ دستیار پاک شد") }) { Text("پاک‌کردن حافظه (اسم و یادداشت‌ها)") }
+            }
         }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 10.dp), state = listState, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(messages) { m ->
-                if (m.user) {
-                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
-                        Text(m.text, Modifier.clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.primaryContainer).padding(horizontal = 14.dp, vertical = 10.dp).widthIn(max = 300.dp))
-                    }
-                } else Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (m.text.isNotEmpty()) Text(m.text)
-                    if (m.live) m.choices.forEach { (label, act) ->
-                        OutlinedButton(onClick = { m.live = false; act(); flush() }, modifier = Modifier.fillMaxWidth()) { Text(label) }
-                    }
-                    m.plan?.let { p ->
-                        if (m.live) Card(Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(12.dp)) {
-                                Text(p.title, style = MaterialTheme.typography.titleMedium)
-                                Text(p.info)
-                                Row {
-                                    TextButton(onClick = { m.live = false; if (p.delete) sure = p else { done(p); flush() } }) { Text("تأیید") }
-                                    TextButton(onClick = { m.live = false; plan = null; out = "لغو شد؛ چیزی تغییر نکرد."; flush() }) { Text("انصراف") }
+        // ---------- فضای مکالمه ----------
+        LazyColumn(
+            Modifier.weight(1f).fillMaxWidth(), state = listState,
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 18.dp), verticalArrangement = Arrangement.spacedBy(18.dp)
+        ) {
+            if (messages.isEmpty()) item {
+                // کادر خوشامدگویی برجسته
+                Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp), color = Color.White, shadowElevation = 14.dp, border = BorderStroke(1.5.dp, RoseSoft)) {
+                    Column(Modifier.padding(horizontal = 18.dp, vertical = 22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(Modifier.size(104.dp).clip(CircleShape).background(Blush), contentAlignment = Alignment.Center) {
+                            RobotAvatar(86.dp, head = Navy, face = Color(0xFF3A4C8F))
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        Text("سلام! من $aiName هستم", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Navy)
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "دستیار هوشمند انتخاب نیک. دربارهٔ مشتری‌ها، سفارش‌ها، پرسنل و حساب‌ها هرچه بخواهی بپرس یا بگو ثبتش کنم؛ تایپ کن یا با 🎤 حرف بزن.",
+                            fontSize = 13.sp, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(14.dp))
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            suggestions.forEach { sg ->
+                                Surface(shape = RoundedCornerShape(50), color = Blush, modifier = Modifier.clickable { send(sg) }) {
+                                    Text(sg, Modifier.padding(horizontal = 14.dp, vertical = 8.dp), color = Navy, fontSize = 12.sp)
                                 }
                             }
                         }
                     }
-                    if (m.text.isNotEmpty()) Row {
-                        TextButton(onClick = { speak(m.text) }) { Text("🔊") }
-                        TextButton(onClick = { clip.setText(AnnotatedString(m.text)); toast(ctx, "کپی شد") }) { Text("📋") }
+                }
+            }
+            items(messages) { m ->
+                if (m.user) {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                        Surface(shape = RoundedCornerShape(22.dp), color = Navy, shadowElevation = 3.dp) {
+                            Text(m.text, Modifier.padding(horizontal = 16.dp, vertical = 11.dp).widthIn(max = 290.dp), color = Color.White)
+                        }
+                    }
+                } else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                    Box(Modifier.size(34.dp).clip(CircleShape).background(Navy), contentAlignment = Alignment.Center) { RobotAvatar(28.dp) }
+                    Spacer(Modifier.width(8.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (m.text.isNotEmpty()) Surface(shape = RoundedCornerShape(20.dp), color = Color.White, shadowElevation = 3.dp, border = BorderStroke(1.dp, Color(0xFFF6DCE8))) {
+                            Text(m.text, Modifier.padding(14.dp))
+                        }
+                        if (m.live) m.choices.forEach { (label, act) ->
+                            OutlinedButton(onClick = { m.live = false; act(); flush() }, modifier = Modifier.fillMaxWidth()) { Text(label) }
+                        }
+                        m.plan?.let { p ->
+                            if (m.live) Card(Modifier.fillMaxWidth(), elevation = CardDefaults.cardElevation(4.dp), border = BorderStroke(1.dp, RoseSoft)) {
+                                Column(Modifier.padding(12.dp)) {
+                                    Text(p.title, style = MaterialTheme.typography.titleMedium, color = Navy)
+                                    Text(p.info)
+                                    Row {
+                                        TextButton(onClick = { m.live = false; if (p.delete) sure = p else { done(p); flush() } }) { Text("تأیید") }
+                                        TextButton(onClick = { m.live = false; plan = null; out = "لغو شد؛ چیزی تغییر نکرد."; flush() }) { Text("انصراف") }
+                                    }
+                                }
+                            }
+                        }
+                        if (m.text.isNotEmpty()) Row {
+                            TextButton(onClick = { speak(m.text) }) { Text("🔊") }
+                            TextButton(onClick = { clip.setText(AnnotatedString(m.text)); toast(ctx, "کپی شد") }) { Text("📋") }
+                        }
                     }
                 }
             }
-            if (busy) item { Text("…", style = MaterialTheme.typography.titleLarge) }
+            if (busy) item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(34.dp).clip(CircleShape).background(Navy), contentAlignment = Alignment.Center) { RobotAvatar(28.dp) }
+                    Spacer(Modifier.width(8.dp))
+                    Surface(shape = RoundedCornerShape(20.dp), color = Color.White, shadowElevation = 3.dp) { Text("…", Modifier.padding(horizontal = 18.dp, vertical = 8.dp), style = MaterialTheme.typography.titleLarge) }
+                }
+            }
         }
-        Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(value = input, onValueChange = { input = it }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(26.dp), maxLines = 4,
-                placeholder = { Text("پیام بنویس یا بگو…") })
-            FilledTonalIconButton(onClick = { listen() }) { Text("🎤") }
-            FilledIconButton(onClick = { send(input) }, enabled = !busy && input.isNotBlank() && orders.size >= 0) { Text("↑") }
+        // ---------- کادر تایپ برجسته با میکروفون و ارسال ----------
+        Surface(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), shape = RoundedCornerShape(34.dp),
+            color = Color.White, shadowElevation = 18.dp, border = BorderStroke(1.5.dp, RoseSoft)
+        ) {
+            Row(Modifier.padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(46.dp).clip(CircleShape).background(Blush).clickable { listen() }, contentAlignment = Alignment.Center) { Text("🎤", fontSize = 21.sp) }
+                TextField(
+                    value = input, onValueChange = { input = it }, modifier = Modifier.weight(1f), maxLines = 4,
+                    placeholder = { Text("پیام بنویس یا بگو…") },
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent, disabledContainerColor = Color.Transparent,
+                        focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, disabledIndicatorColor = Color.Transparent
+                    )
+                )
+                Box(
+                    Modifier.size(46.dp).clip(CircleShape).background(if (canSend) Navy else Color(0xFFB9BDD1)).clickable(enabled = canSend) { send(input) },
+                    contentAlignment = Alignment.Center
+                ) { Text("↑", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold) }
+            }
         }
     }
     sure?.let { p ->

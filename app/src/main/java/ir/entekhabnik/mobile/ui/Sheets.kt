@@ -36,14 +36,16 @@ import java.util.Locale
 
 /** سلول جدول؛ text برای نمایش و raw برای کپی (عدد بدون جداکننده) */
 class GCell(val text: String = "", val raw: String = text, val bold: Boolean = false, val bg: Color? = null, val fg: Color? = null,
-           val onEdit: ((String) -> Unit)? = null, val isNum: Boolean = false) {
-    fun edit(f: (String) -> Unit) = GCell(text, raw, bold, bg, fg, f, isNum)
-    fun withBg(c: Color) = GCell(text, raw, bold, c, fg, onEdit, isNum)
+           val onEdit: ((String) -> Unit)? = null, val isNum: Boolean = false, val formula: Boolean = false) {
+    fun edit(f: (String) -> Unit) = GCell(text, raw, bold, bg, fg, f, isNum, formula)
+    fun withBg(c: Color) = GCell(text, raw, bold, c, fg, onEdit, isNum, formula)
+    /** سلول محاسباتی: در فایل اکسل به‌صورت فرمول نوشته می‌شود تا هنگام ورود دوباره ردیف واقعی حساب نشود */
+    fun asFormula() = GCell(text, raw, bold, bg, fg, onEdit, isNum, true)
 }
 
 class SRow(val cells: List<GCell>, val bg: Color? = null, val onTap: (() -> Unit)? = null)
 
-class SheetData(val letters: List<String>, val widths: List<Int>, val rows: List<SRow>)
+class SheetData(val letters: List<String>, val widths: List<Int>, val rows: List<SRow>, val tab: Color? = null, val freeze: Boolean = false)
 
 fun fmt(n: Long): String = NumberFormat.getInstance(Locale.US).format(n)
 fun txt(s: String, bold: Boolean = false, bg: Color? = null, fg: Color? = null) = GCell(s, s, bold, bg, fg)

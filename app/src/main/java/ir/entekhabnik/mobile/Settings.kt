@@ -31,6 +31,8 @@ class Settings(ctx: Context) {
 
     var dayTpl by mutableStateOf(sp.getString("dayTpl", DEF_DAY) ?: DEF_DAY)
     var dayOn by mutableStateOf(sp.getBoolean("dayOn", false))
+    /** تماس و یادآور: فقط ردیف‌های «سفارش‌ها»، همه‌شان و نه بیشتر */
+    var ordersOnly by mutableStateOf(sp.getBoolean("ordersOnly", true))
     var dayTime by mutableStateOf(sp.getString("dayTime", "10:00") ?: "10:00")
     var sentVer by mutableIntStateOf(0)
 
@@ -44,7 +46,7 @@ class Settings(ctx: Context) {
     fun save() {
         sp.edit().putString("a", tplA).putString("b", tplB).putInt("late", lateMonths)
             .putInt("delay", delaySec).putString("city", city).putString("cm", customMsg).putString("area", area)
-            .putString("dayTpl", dayTpl).putBoolean("dayOn", dayOn).putString("dayTime", dayTime).apply()
+            .putString("dayTpl", dayTpl).putBoolean("dayOn", dayOn).putString("dayTime", dayTime).putBoolean("ordersOnly", ordersOnly).apply()
     }
 
     fun interval(job: String): Int = sp.getInt("i_$job", 1)

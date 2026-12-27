@@ -129,7 +129,7 @@ object Orders {
             }
             var n = 0
             val names = assigned.map { it.name }.toSet()
-            val due = candidates(dao.ordersNow(), set).filter { k ->
+            val due = candidates(dao.ordersNow(), set, strict = false).filter { k ->
                 k.due.key <= today.key && !sameCustomer(k.o, o) && smsNumber(k.o).isNotEmpty() &&
                     assignedStaff(k.o.staff, staff).first.any { it.name in names }
             }

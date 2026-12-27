@@ -154,10 +154,23 @@ class CommandWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p)
             dao.updateCommand(cmd.copy(status = "TRIAL", intent = tool, result = "حالت آزمایشی؛ تشخیص: ${tool.ifEmpty { "نامشخص" }} — چیزی اجرا نشد"))
             return
         }
-        if (tool == "customer_report" || tool == "who_staff") {
+        if (tool in setOf("customer_report", "who_staff", "customer_info", "top_customers", "staff_report", "month_report", "generate_report", "account_balance")) {
             val all = dao.ordersNow(); val st = dao.staffNow(); val today = Jal.fromMillis(cmd.time)
-            val query = r.optJSONObject("args")?.optString("query").orEmpty().ifEmpty { cmd.text }
-            val text = if (tool == "who_staff") Analytics.whoStaff(query, all, st, today) else Analytics.report(query, all, st, today)
+            val args = r.optJSONObject("args")
+            val query = args?.optString("query").orEmpty().ifEmpty { cmd.text }
+            val staffArg = args?.optString("staff").orEmpty()
+            val text = when (tool) {
+                "who_staff" -> Analytics.whoStaff(query, all, st, today)
+                "customer_info" -> AiBrain.customerInfo(AiBrain.find(query, all).ifEmpty { AiBrain.find(cmd.text, all) }, args?.optString("field").orEmpty(), cmd.text, st, today)
+                "top_customers" -> AiBrain.topCustomers(staffArg, cmd.text, all, st, today)
+                "staff_report" -> AiBrain.staffReport(staffArg, cmd.text, all, st, today)
+                "month_report", "generate_report" -> AiBrain.monthReport(args?.optString("month").orEmpty(), cmd.text, all, st, today)
+                "account_balance" -> {
+                    val l = AppDb.get(c).ledger()
+                    AiBrain.accountBalance(staffArg.ifEmpty { query }, cmd.text, l.rowsNow(), l.peopleNow())
+                }
+                else -> Analytics.report(query, all, st, today)
+            }
             dao.updateCommand(cmd.copy(status = "DONE", intent = tool, data = "", result = text.take(300)))
             Commands.report(c, text.take(450))
             return

@@ -70,7 +70,7 @@ private fun staffSheet(a: Account, all: List<Entry>, ed: Ed, tap: (List<Entry>) 
     val com = jobs.filter { it.kind == "JOB" }.sumOf { it.commission }
     val paid = pays.sumOf { it.amount }
     val rows = mutableListOf<SRow>()
-    rows.add(SRow(listOf("تاریخ", "مشتری", "آدرس", "مبلغ", "کمسیون", "موبایل", "ثابت", "", "بدهی کارگر(-) بدهی شرکت(+)", "", "تاریخ", "مشتری", "مسیر", "پرداخت یا واریز یا بدهی شرکت").map { txt(it, true, YELLOW) }))
+    rows.add(SRow(listOf("تاریخ", "مشتری", "آدرس", "مبلغ", "کمسیون", "موبایل", "ثابت", "", "بدهی کارگر(-) بدهی شرکت(+)", "", "تاریخ", "مشتری", "مسیر", "پرداخت یا واریز یا بدهی شرکت").map { txt(it, true, YELLOW) } + GCell() + numc(com - paid, true).asFormula()))
     rows.add(SRow(listOf(GCell(), GCell(), GCell(), GCell(), GCell(), GCell(), GCell(), numc(com), numc(paid - com, true), numc(paid))))
     for (i in 0 until maxOf(jobs.size, pays.size)) {
         val j = jobs.getOrNull(i); val p = pays.getOrNull(i)
@@ -105,7 +105,7 @@ private fun staffSheet(a: Account, all: List<Entry>, ed: Ed, tap: (List<Entry>) 
         val entries = listOfNotNull(j, p)
         rows.add(SRow(cells, bg, if (entries.isNotEmpty()) ({ tap(entries) }) else null))
     }
-    return SheetData(letters(14), listOf(60, 110, 120, 90, 80, 100, 90, 90, 130, 90, 70, 160, 90, 110), rows)
+    return SheetData(letters(16), listOf(60, 110, 120, 90, 80, 100, 90, 90, 130, 90, 70, 160, 90, 110, 20, 100), rows, freeze = true)
 }
 
 private fun partnerSheet(a: Account, all: List<Entry>, ms: List<MonthSum>, ed: Ed, tap: (List<Entry>) -> Unit): SheetData {
@@ -141,7 +141,7 @@ private fun partnerSheet(a: Account, all: List<Entry>, ms: List<MonthSum>, ed: E
         if (r != null) {
             val en = r.entry
             cells[5] = txt(r.label, bg = r.bg).let { c -> if (en != null) c.edit { v -> ed(en) { it.copy(customer = v) } } else c }
-            cells[6] = numc(r.amount, bg = r.bg).let { c -> if (en != null) c.edit { v -> ed(en) { it.copy(amount = num(v)) } } else c }
+            cells[6] = numc(r.amount, bg = r.bg).let { c -> if (en != null) c.edit { v -> ed(en) { it.copy(amount = num(v)) } } else c.asFormula() }
         }
         summary[i + 1]?.let { cells[8] = it }
         for (k in 0..3) cells[k] = cells[k].tint(l)
@@ -149,7 +149,7 @@ private fun partnerSheet(a: Account, all: List<Entry>, ms: List<MonthSum>, ed: E
         val ents = listOfNotNull(l, r?.entry)
         rows.add(SRow(cells, null, if (ents.isNotEmpty()) ({ tap(ents) }) else null))
     }
-    return SheetData(letters(11), listOf(80, 150, 110, 110, 20, 130, 130, 20, 190, 20, 110), rows)
+    return SheetData(letters(11), listOf(80, 150, 110, 110, 20, 130, 130, 20, 190, 20, 110), rows, freeze = true)
 }
 
 private fun customersSheet(all: List<Entry>, ed: Ed, tap: (List<Entry>) -> Unit): SheetData {
@@ -163,8 +163,8 @@ private fun customersSheet(all: List<Entry>, ed: Ed, tap: (List<Entry>) -> Unit)
             numc(e.amount).edit { v -> ed(e) { it.copy(amount = num(v)) } }).map { it.tint(e) }, null) { tap(listOf(e)) })
     }
     while (rows.size < 7) rows.add(SRow(emptyList()))
-    rows.add(SRow(listOf(GCell(), GCell(), GCell(), GCell(), numc(debts.sumOf { it.amount }, true))))
-    return SheetData(letters(9), listOf(70, 90, 170, 110, 100, 90, 100, 90, 80), rows)
+    rows.add(SRow(listOf(GCell(), GCell(), GCell(), GCell(), numc(debts.sumOf { it.amount }, true).asFormula())))
+    return SheetData(letters(9), listOf(70, 90, 170, 110, 100, 90, 100, 90, 80), rows, freeze = true)
 }
 
 private fun personnelSheet(people: List<Account>, all: List<Entry>, ms: List<MonthSum>, bal: Map<String, Long>, setCode: (String, String) -> Unit): SheetData {
@@ -205,8 +205,8 @@ private fun personnelSheet(people: List<Account>, all: List<Entry>, ms: List<Mon
 private fun pettySheet(all: List<Entry>, ms: List<MonthSum>, ed: Ed, tap: (List<Entry>) -> Unit): SheetData {
     val rows = mutableListOf<SRow>()
     ms.forEach { m ->
-        rows.add(SRow(listOf(txt("مجموع درآمد", true, YELLOW), txt("هزینه", true, YELLOW), txt("سود", true, YELLOW), numc(m.samadi, true, YELLOW))))
-        rows.add(SRow(listOf(numc(m.income, true), numc(m.expense, true), numc(m.profit, true), numc(m.rouhi, true))))
+        rows.add(SRow(listOf(txt("مجموع درآمد", true, YELLOW), txt("هزینه", true, YELLOW), txt("سود", true, YELLOW), numc(m.samadi, true, YELLOW).asFormula())))
+        rows.add(SRow(listOf(numc(m.income, true).asFormula(), numc(m.expense, true).asFormula(), numc(m.profit, true).asFormula(), numc(m.rouhi, true).asFormula())))
         rows.add(SRow(emptyList()))
         rows.add(SRow(listOf(txt("تعداد", true, LIGHT_BLUE), txt("شرح ${monthLabel(m.month)} ماه", true, LIGHT_BLUE), txt("", true, LIGHT_BLUE), txt("هزینه ها", true, LIGHT_BLUE))))
         val ex = all.filter { it.kind == "EXPENSE" && it.month == m.month }
@@ -214,7 +214,7 @@ private fun pettySheet(all: List<Entry>, ms: List<MonthSum>, ed: Ed, tap: (List<
             val e = ex.getOrNull(i)
             rows.add(SRow(if (e == null) listOf(numc(i + 1L)) else listOf(numc(i + 1L), txt(e.customer).edit { v -> ed(e) { it.copy(customer = v) } }, GCell(), numc(e.amount).edit { v -> ed(e) { it.copy(amount = num(v)) } }).map { it.tint(e) }, null, e?.let { x -> ({ tap(listOf(x)) }) }))
         }
-        rows.add(SRow(listOf(GCell(), GCell(), txt("جمع کل", true, LIGHT_BLUE), numc(m.expense, true, LIGHT_BLUE))))
+        rows.add(SRow(listOf(GCell(), GCell(), txt("جمع کل", true, LIGHT_BLUE), numc(m.expense, true, LIGHT_BLUE).asFormula())))
         rows.add(SRow(emptyList()))
     }
     return SheetData(letters(4), listOf(110, 170, 120, 130), rows)

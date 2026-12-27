@@ -11,7 +11,12 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Modifier
+import ir.entekhabnik.mobile.UndoManager
+import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalView
@@ -32,6 +37,9 @@ fun App(vm: AppViewModel = viewModel()) {
     var ai by remember { mutableStateOf(false) }
     var inbox by remember { mutableStateOf(false) }
     var showAccounts by remember { mutableStateOf(false) }
+    val canUndo by UndoManager.canUndo.collectAsState()
+    val canRedo by UndoManager.canRedo.collectAsState()
+    val undoScope = rememberCoroutineScope()
     val view = LocalView.current
     // برای ثبت خودکار پاسخ مشتری‌ها در «توضیحات» لازم است
     val smsPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
@@ -53,7 +61,11 @@ fun App(vm: AppViewModel = viewModel()) {
         topBar = {
             TopAppBar(
                 title = { Text("انتخاب نیک") },
-                actions = { TextButton(onClick = { showAccounts = !showAccounts; inbox = false; ai = false; detail = null }) { Text("💰", fontSize = 22.sp) }; TextButton(onClick = { showAccounts = false; inbox = !inbox; ai = false; detail = null }) { Text("📥", fontSize = 22.sp) }; TextButton(onClick = { showAccounts = false; ai = !ai; inbox = false; detail = null }) { Text(if (ai) "✖" else "🤖", fontSize = 22.sp) }; TextButton(onClick = { settings = true }) { Text("⚙️", fontSize = 22.sp) } },
+                actions = {
+                    TextButton(enabled = canUndo, onClick = { undoScope.launch { toast(ctx, if (UndoManager.undo(ctx)) "↩ یک مرحله برگشت داده شد" else "چیزی برای برگرداندن نیست") } }) { Text("↩", fontSize = 22.sp, color = if (canUndo) Color.White else Color.White.copy(alpha = 0.3f)) }
+                    TextButton(enabled = canRedo, onClick = { undoScope.launch { toast(ctx, if (UndoManager.redo(ctx)) "↪ دوباره انجام شد" else "چیزی برای انجام دوباره نیست") } }) { Text("↪", fontSize = 22.sp, color = if (canRedo) Color.White else Color.White.copy(alpha = 0.3f)) }
+                    TextButton(onClick = { showAccounts = !showAccounts; inbox = false; ai = false; detail = null }) { Text("💰", fontSize = 22.sp) }; TextButton(onClick = { showAccounts = false; inbox = !inbox; ai = false; detail = null }) { Text("📥", fontSize = 22.sp) }; TextButton(onClick = { showAccounts = false; ai = !ai; inbox = false; detail = null }) { Text(if (ai) "✖" else "🤖", fontSize = 22.sp) }; TextButton(onClick = { settings = true }) { Text("⚙️", fontSize = 22.sp) }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.primary,
                     titleContentColor = MaterialTheme.colorScheme.onPrimary
@@ -61,14 +73,22 @@ fun App(vm: AppViewModel = viewModel()) {
             )
         },
         bottomBar = {
-            if (detail == null) Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(vertical = 4.dp)) {
-                tabs.forEachIndexed { i, t ->
-                    Column(Modifier.weight(1f).clickable { tab = i; ai = false; inbox = false; showAccounts = false }.padding(vertical = 2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(t.first, fontSize = 18.sp)
-                        Text(
-                            t.second, fontSize = 10.sp, fontWeight = if (tab == i) FontWeight.Bold else FontWeight.Normal,
-                            color = if (tab == i) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+            if (detail == null) Surface(color = Color.White, shadowElevation = 14.dp, shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp)) {
+                    tabs.forEachIndexed { i, t ->
+                        val on = tab == i && !ai && !inbox && !showAccounts
+                        Column(
+                            Modifier.weight(1f).padding(horizontal = 2.dp).clip(RoundedCornerShape(16.dp))
+                                .background(if (on) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
+                                .clickable { tab = i; ai = false; inbox = false; showAccounts = false }.padding(vertical = 5.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(t.first, fontSize = 18.sp)
+                            Text(
+                                t.second, fontSize = 10.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
+                                color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }

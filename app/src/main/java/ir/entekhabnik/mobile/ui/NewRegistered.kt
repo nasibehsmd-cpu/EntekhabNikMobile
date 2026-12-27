@@ -38,7 +38,7 @@ fun NewRegisteredDialog(onDismiss: () -> Unit, defaultDate: String = Jal.today()
                 Jal.parse(date)?.let { Text("روز: ${Jal.weekday(it)}", fontSize = 14.sp, color = MaterialTheme.colorScheme.primary) }
                 CField(value = time, onValueChange = { time = it }, label = { Text("تایم (مثلاً صبح۹)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 CField(value = amount, onValueChange = { amount = it }, label = { Text("مبلغ (ریال)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                CField(value = account, onValueChange = { account = it }, label = { Text("حساب (ریال) — اختیاری") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                CField(value = account, onValueChange = { account = it }, label = { Text("حساب (ریال) — خالی = ۲۵٪ مبلغ") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 CField(value = staff, onValueChange = { staff = it }, label = { Text("پرسنل معرفی‌شده") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 CField(value = job, onValueChange = { job = it }, label = { Text("نوع کار") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 CField(value = mobile, onValueChange = { mobile = it }, label = { Text("موبایل مشتری") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -61,7 +61,7 @@ fun NewRegisteredDialog(onDismiss: () -> Unit, defaultDate: String = Jal.today()
                         month = "${MONTHS[d.m - 1]} ${d.y}", day = d.d.toString(), customer = name.trim(), address = addr.trim(),
                         amount = am, landline = normPhone(landline), mobile = normPhone(mobile), staff = staff.trim(), job = job.trim(),
                         notes = notes.trim(), followDate = Jal.today().toString(), time = time.trim(), code = code.trim(),
-                        account = ac, registered = true
+                        account = if (ac == 0L && am > 0) am / 4 else ac, registered = true
                     )
                 )
             }) { Text("ثبت") }

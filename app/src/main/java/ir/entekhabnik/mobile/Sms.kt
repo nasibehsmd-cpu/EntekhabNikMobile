@@ -111,7 +111,7 @@ class SmsStatusReceiver : BroadcastReceiver() {
                     if (dao.finishSms(id, now) == 1) onSent(c, s)
                 } else if (s.status == "SENDING" || s.status == "UNKNOWN") {
                     // گزارش و پیامک لغو: اگر هیچ بخشی نرفته، تا سه بار دوباره تلاش می‌شود
-                    val retry = (s.kind == "REPORT" || s.kind == "STAFF_CANCEL") && s.okParts == 0 && attempt < 3
+                    val retry = (s.kind == "REPORT" || s.kind == "STAFF_CANCEL" || s.kind == "STAFF_DAY" || s.kind == "STAFF_ACCT") && s.okParts == 0 && attempt < 3
                     dao.setSms(id, if (retry) "QUEUED" else "FAILED", "کد $code", if (retry) now + 5 * 60_000L else 0, now)
                     if (retry) later(c, 5 * 60_000L) else notifyUser(c, "ارسال پیامک ناموفق", s.name)
                 }
@@ -129,6 +129,7 @@ class SmsStatusReceiver : BroadcastReceiver() {
             sp.edit().putStringSet("daySent", HashSet(sp.getStringSet("daySent", emptySet()) ?: emptySet()).apply { add(s.mark) }).apply()
         }
         if (s.kind == "CUSTOMER" && s.orderId != 0L) dao.touch(s.orderId, Jal.today().toString())
-        if (s.kind == "STAFF_DAY" && dao.staffPending(s.orderId, s.guard) == 0) dao.markStaffSent(s.orderId)
+        if (s.kind == "STAFF_DAY" && s.guard.startsWith("ids:")) s.guard.removePrefix("ids:").split(",").mapNotNull { it.toLongOrNull() }.forEach { dao.markStaffSent(it) }
+        else if (s.kind == "STAFF_DAY" && dao.staffPending(s.orderId, s.guard) == 0) dao.markStaffSent(s.orderId)
     }
 }

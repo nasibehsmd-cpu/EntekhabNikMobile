@@ -67,8 +67,8 @@ fun CallScreen(vm: AppViewModel) {
     var regFor by remember { mutableStateOf<Order?>(null) }
     var delFor by remember { mutableStateOf<Order?>(null) }
     var note by vm::cNote
-    val all = remember(orders, vm.set.lateMonths) { candidates(orders, vm.set) }
-    val rows0 = remember(all, f.month, f.job, f.staff, f.win) { applyFilter(all, f) }
+    val all = remember(orders, vm.set.lateMonths, vm.set.ordersOnly) { candidates(orders, vm.set) }
+    val rows0 = remember(all, f.month, f.job, f.staff, f.win, vm.set.ordersOnly) { applyFilter(all, f, vm.set.ordersOnly) }
     val rows = applyColTools(rows0, f, ::callText, ::callDate)
     val selCount = rows.count { sel[it.o.id] == true }
     val months = monthsOf(orders)
@@ -87,6 +87,9 @@ fun CallScreen(vm: AppViewModel) {
 
     if (stage == 0) {
         LazyColumn(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item {
+                Tick("فقط آنچه در «سفارش‌ها» ثبت شده (همه، نه بیشتر)", vm.set.ordersOnly) { vm.set.ordersOnly = it; vm.set.save() }
+            }
             item { FilterBar(f, months, jobs, full = false, staffs = staffs) }
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -197,6 +200,10 @@ fun CallScreen(vm: AppViewModel) {
             }
             Text(o.customer, style = MaterialTheme.typography.headlineSmall)
             KV("شماره", callNumber(o)); KV("پرسنل معرفی‌شده", o.staff); KV("آدرس", o.address); KV("نوع کار", o.job); KV("تاریخ نظافت", "${o.day} ${monthLabel(o)}"); KV("توضیحات", o.notes); KV("تاریخ", o.followDate)
+            if (o.notes.isNotBlank()) {
+                val clipC = androidx.compose.ui.platform.LocalClipboardManager.current
+                TextButton(onClick = { clipC.setText(androidx.compose.ui.text.AnnotatedString(o.notes)); toast(ctx, "توضیحات کپی شد") }) { Text("📋 کپی توضیحات") }
+            }
             if (sims.size > 1) Dropdown("سیم‌کارت", sims[simIdx.coerceIn(0, sims.size - 1)].second, sims.map { it.second }, { simIdx = sims.indexOfFirst { s -> s.second == it }.coerceAtLeast(0) })
             Button(onClick = { placeCall(ctx, callNumber(o), sims.getOrNull(simIdx)?.first) }, modifier = Modifier.fillMaxWidth()) { Text("📞 تماس با ${callNumber(o)}") }
             CField(value = note, onValueChange = { note = it }, label = { Text("مشتری چه گفت؟ (بنویس و Enter بزن تا تماس بعدی)") }, singleLine = true, imeAction = ImeAction.Done, onDone = saveNext, modifier = Modifier.fillMaxWidth())

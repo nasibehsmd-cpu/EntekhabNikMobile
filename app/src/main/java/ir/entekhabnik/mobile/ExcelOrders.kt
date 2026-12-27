@@ -18,32 +18,34 @@ object ExcelOrders {
         var skipped = 0
         var used = 0
         for (s in sheets) {
-            val name = s.name.trim()
+            val parts = s.name.trim().split(" ")
+            val name = parts[0]
             if (name !in MONTHS) continue
+            val sheetYear = parts.getOrNull(1)?.let { fixDigits(it).toIntOrNull() }?.takeIf { it in 1300..1600 } ?: year
             // ستون‌ها از روی عنوان‌ها پیدا می‌شوند؛ برگه‌های قدیمی‌تر ستون‌های کمتری دارند
             val col = HashMap<String, Int>()
             var lastHead = 0
             for (c in 1..s.maxCol) {
-                val h = s.at(1, c).t().trim()
+                val h = normFa(s.at(1, c).t())   // «معرفی‌شده» و «معرفی شده» یکی حساب می‌شوند
                 if (h.isNotEmpty()) { col[h] = c; lastHead = c }
             }
-            val cust = col["مشتری"] ?: continue
-            val dayCol = col["تاریخ"] ?: continue
+            val cust = col[normFa("مشتری")] ?: continue
+            val dayCol = col[normFa("تاریخ")] ?: continue
             used++
-            fun get(r: Int, key: String) = col[key]?.let { s.at(r, it) }
+            fun get(r: Int, key: String) = col[normFa(key)]?.let { s.at(r, it) }
             for (r in 2..s.maxRow) {
                 val customer = s.at(r, cust).t()
                 val address = get(r, "آدرس").t()
                 val mobile = normPhone(get(r, "موبایل").t())
                 if (customer.isEmpty() && address.isEmpty() && mobile.isEmpty()) { skipped++; continue }
                 val amount = get(r, "مبلغ").n()
-                val notes = if (col.containsKey("توضیحات")) get(r, "توضیحات").t()
+                val notes = if (col.containsKey(normFa("توضیحات"))) get(r, "توضیحات").t()
                 else (lastHead + 1..lastHead + 2).map { s.at(r, it).t() }.filter { it.isNotEmpty() }.joinToString(" ")
                 out.add(Order(
-                    month = "$name $year", day = fixDigits(s.at(r, dayCol).t()), customer = customer, address = address, amount = amount,
+                    month = "$name $sheetYear", day = fixDigits(s.at(r, dayCol).t()), customer = customer, address = address, amount = amount,
                     landline = normPhone(get(r, "ثابت").t()), mobile = mobile, staff = get(r, "پرسنل معرفی شده").t(), job = get(r, "نوع کار").t(),
                     time = get(r, "تایم").t(), notes = notes, code = get(r, "کد پیگیری").t(), received = get(r, "دریافت شد").t(),
-                    account = if (col.containsKey("حساب")) get(r, "حساب").n() else amount / 4, registered = true
+                    account = (if (col.containsKey(normFa("حساب"))) get(r, "حساب").n() else 0L).let { if (it == 0L) amount / 4 else it }, registered = true
                 ))
             }
         }

@@ -38,7 +38,9 @@ data class Staff(
     @ColumnInfo(defaultValue = "''") val firstName: String = "",
     @ColumnInfo(defaultValue = "''") val lastName: String = "",
     @ColumnInfo(defaultValue = "1") val active: Boolean = true,
-    @ColumnInfo(defaultValue = "1") val remind: Boolean = false // پیامک یادآوری روز قبل
+    @ColumnInfo(defaultValue = "1") val remind: Boolean = false, // پیامک یادآوری روز قبل
+    @ColumnInfo(defaultValue = "0") val acctMsg: Boolean = false, // پیام حساب پرسنل در همان روز
+    @ColumnInfo(defaultValue = "''") val trackCode: String = ""   // کد پیگیری؛ خودکار در ستون «کد پیگیری» ثبت‌شده‌ها می‌آید
 )
 
 @Entity(tableName = "commands", indices = [Index(value = ["dedupe"], unique = true)])
@@ -96,6 +98,8 @@ interface AppDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveStaff(s: Staff)
     @Query("DELETE FROM staff WHERE name = :name") suspend fun deleteStaff(name: String)
     @Query("DELETE FROM staff") suspend fun clearStaff()
+    @Query("UPDATE orders SET code = :code WHERE id = :id") suspend fun setCode(id: Long, code: String)
+    @Query("UPDATE orders SET code = :new WHERE registered = 1 AND code = :old") suspend fun replaceCode(old: String, new: String)
     @Query("SELECT * FROM replies") suspend fun repliesNow(): List<Reply>
     @Query("DELETE FROM replies") suspend fun clearReplies()
 
@@ -137,7 +141,7 @@ interface AppDao {
     @Query("UPDATE replies SET handled = 1 WHERE id = :id") suspend fun handleReply(id: Long)
 }
 
-@Database(entities = [Order::class, Reply::class, Staff::class, Command::class, CallTask::class, Outbox::class, Account::class, Entry::class], version = 8, exportSchema = false)
+@Database(entities = [Order::class, Reply::class, Staff::class, Command::class, CallTask::class, Outbox::class, Account::class, Entry::class], version = 9, exportSchema = false)
 abstract class AppDb : RoomDatabase() {
     abstract fun dao(): AppDao
     abstract fun ledger(): LedgerDao
@@ -186,6 +190,33 @@ abstract class AppDb : RoomDatabase() {
                 }, object : Migration(7, 8) {
                     override fun migrate(db: SupportSQLiteDatabase) {
                         db.execSQL("ALTER TABLE ledger_rows ADD COLUMN color INTEGER NOT NULL DEFAULT 0")
+                    }
+                }, object : Migration(8, 9) {
+                    override fun migrate(db: SupportSQLiteDatabase) {
+                        db.execSQL("ALTER TABLE staff ADD COLUMN acctMsg INTEGER NOT NULL DEFAULT 0")
+                        db.execSQL("ALTER TABLE staff ADD COLUMN trackCode TEXT NOT NULL DEFAULT ''")
+                    }
+                })
+                .addCallback(object : RoomDatabase.Callback() {
+                    override fun onOpen(db: SupportSQLiteDatabase) {
+                        // «حساب» ثبت‌شده‌ها همیشه ۲۵٪ مبلغ است مگر اینکه عدد دیگری نوشته شود؛ خالی (صفر) خودکار پر می‌شود
+                        db.execSQL("CREATE TRIGGER IF NOT EXISTS enik_account_ins AFTER INSERT ON orders WHEN NEW.registered = 1 AND NEW.account = 0 AND NEW.amount > 0 BEGIN UPDATE orders SET account = NEW.amount / 4 WHERE id = NEW.id; END")
+                        db.execSQL("CREATE TRIGGER IF NOT EXISTS enik_account_upd AFTER UPDATE OF amount, account, registered ON orders WHEN NEW.registered = 1 AND NEW.account = 0 AND NEW.amount > 0 BEGIN UPDATE orders SET account = NEW.amount / 4 WHERE id = NEW.id; END")
+                        db.execSQL("UPDATE orders SET account = amount / 4 WHERE registered = 1 AND account = 0 AND amount > 0")
+                        // همگام‌سازی دوطرفهٔ مبلغ: سفارش ثبت‌شده ⇄ ردیف «کار» همان سفارش در حساب پرسنل.
+                        // کلید ردیف خودکار حساب «o|شناسه‌سفارش|تاریخ|» است؛ فقط ردیفِ همان تاریخِ فعلی سفارش و فقط وقتی
+                        // یک ردیف دارد عوض می‌شود (سفارش دو نفره که مبلغ‌هایشان جداست دست نمی‌خورد). WHEN مانع دور باطل می‌شود.
+                        fun dk(t: String) = "(CAST(substr($t.month, instr($t.month, ' ') + 1) AS INTEGER) * 10000 + (CASE substr($t.month, 1, instr($t.month, ' ') - 1) " +
+                            MONTHS.mapIndexed { i, m -> "WHEN '$m' THEN ${(i + 1) * 100}" }.joinToString(" ") + " END) + CAST($t.day AS INTEGER))"
+                        db.execSQL("CREATE TRIGGER IF NOT EXISTS enik_sync_o2l AFTER UPDATE OF amount ON orders WHEN NEW.amount != OLD.amount BEGIN " +
+                            "UPDATE ledger_rows SET commission = CASE WHEN commission = amount * percent / 100 THEN NEW.amount * percent / 100 ELSE commission END, amount = NEW.amount " +
+                            "WHERE kind = 'JOB' AND link = 'o|' || NEW.id || '|' || ${dk("NEW")} || '|' " +
+                            "AND (SELECT COUNT(*) FROM ledger_rows x WHERE x.kind = 'JOB' AND x.link = ledger_rows.link) = 1; END")
+                        db.execSQL("CREATE TRIGGER IF NOT EXISTS enik_sync_l2o AFTER UPDATE OF amount ON ledger_rows WHEN NEW.kind = 'JOB' AND NEW.link LIKE 'o|%' AND NEW.amount != OLD.amount BEGIN " +
+                            "UPDATE orders SET account = CASE WHEN account = amount / 4 THEN NEW.amount / 4 ELSE account END, amount = NEW.amount " +
+                            "WHERE id = CAST(substr(NEW.link, 3, instr(substr(NEW.link, 3), '|') - 1) AS INTEGER) " +
+                            "AND ${dk("orders")} = CAST(substr(NEW.link, instr(substr(NEW.link, 3), '|') + 3, 8) AS INTEGER) " +
+                            "AND (SELECT COUNT(*) FROM ledger_rows x WHERE x.kind = 'JOB' AND x.link = NEW.link) = 1; END")
                     }
                 })
                 .build().also { inst = it }

@@ -101,7 +101,7 @@ fun KV(label: String, value: String) {
     if (value.isBlank()) return
     Column(Modifier.padding(vertical = 4.dp)) {
         Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary)
-        Text(value)
+        androidx.compose.foundation.text.selection.SelectionContainer { Text(value) }   // با نگه‌داشتن، متن انتخاب و کپی می‌شود
     }
 }
 

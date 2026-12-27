@@ -11,13 +11,24 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
+import androidx.compose.ui.graphics.Color
+import ir.entekhabnik.mobile.ui.AccountsXlsx
+import ir.entekhabnik.mobile.ui.MONTH_TINTS
+import ir.entekhabnik.mobile.ui.SRow
+import ir.entekhabnik.mobile.ui.SheetData
+import ir.entekhabnik.mobile.ui.YELLOW
+import ir.entekhabnik.mobile.ui.numc
+import ir.entekhabnik.mobile.ui.txt
 import androidx.lifecycle.viewModelScope
+import androidx.room.InvalidationTracker
 import androidx.room.withTransaction
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
@@ -38,6 +49,8 @@ fun smsStatus(s: String) = when (s) {
     "APPROVAL" -> "منتظر تأیید"; "QUEUED" -> "در صف"; "HELD" -> "متوقف"; "SENDING" -> "در حال ارسال"
     "SENT" -> "✓ تحویل به اپراتور"; "FAILED" -> "✗ ناموفق"; "UNKNOWN" -> "؟ نامشخص"; else -> "لغو شد"
 }
+
+private var codeJob: Job? = null
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val ctx = app.applicationContext
@@ -157,11 +170,32 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun addOrdersBulk(list: List<Order>) = viewModelScope.launch { dao.insertOrders(list) }
     fun deleteMany(ids: List<Long>) = viewModelScope.launch { ids.forEach { dao.deleteOrder(it) } }
     fun saveStaff(s: Staff, oldName: String? = null) = viewModelScope.launch {
+        val old = oldName?.let { n -> dao.staffNow().firstOrNull { it.name == n } }
         if (oldName != null && oldName != s.name) dao.deleteStaff(oldName)
         dao.saveStaff(s)
+        // با عوض‌شدن کد پیگیری، ردیف‌های ثبت‌شده‌ای که کد قبلی را داشتند هم عوض می‌شوند؛ جای خالی‌ها خودکار پر می‌شود
+        if (old != null && old.trackCode.isNotBlank() && s.trackCode.isNotBlank() && old.trackCode != s.trackCode) dao.replaceCode(old.trackCode, s.trackCode)
+        StaffCodes.fill(ctx)
+        AcctMsg.scheduleNext(ctx)
     }
     fun deleteStaff(name: String) = viewModelScope.launch { dao.deleteStaff(name) }
     fun clearRegistered() = viewModelScope.launch { dao.clearRegisteredOrders() }
+
+    /** فقط ثبت‌شده‌های همان ماه (مثلاً «دی 1405») پاک می‌شود؛ ماه‌های دیگر دست‌نخورده می‌مانند */
+    fun clearRegisteredMonth(label: String, done: (Int) -> Unit) = viewModelScope.launch {
+        val ids = dao.ordersNow().filter { it.registered && monthLabel(it) == label }.map { it.id }
+        ids.forEach { dao.deleteOrder(it) }
+        done(ids.size)
+    }
+
+    /** پیام «همهٔ کارهای فردا» برای هر پرسنل (دستی)؛ هر پرسنل یک پیام */
+    fun sendStaffDigest(list: List<Digest>) = viewModelScope.launch {
+        list.forEach { g ->
+            dao.addSms(Outbox(phone = normPhone(g.staff.phone), name = g.staff.name, text = g.text, kind = "STAFF_DAY", dedupe = uniq("staffday|${g.staff.name}"),
+                guard = "ids:" + g.orders.joinToString(",") { it.id.toString() }))
+        }
+        kickOutbox(ctx)
+    }
 
     /** اگر متنی داده شود جایگزین توضیحات قبلی می‌شود؛ ستون «تاریخ» آخر هم تاریخ شمسی امروز می‌شود */
     fun addNote(o: Order, text: String, status: String? = null, next: String? = null) = viewModelScope.launch {
@@ -295,6 +329,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         watch(); kickOutbox(ctx)
+        UndoManager.start(ctx)
+        AcctMsg.scheduleNext(ctx)
+        // کد پیگیری پرسنل خودکار در ثبت‌شده‌ها پر می‌شود (بعد از هر تغییر سفارش یا پرسنل)
+        AppDb.get(ctx).invalidationTracker.addObserver(object : InvalidationTracker.Observer("orders", "staff") {
+            override fun onInvalidated(tables: Set<String>) {
+                codeJob?.cancel()
+                codeJob = viewModelScope.launch(Dispatchers.IO) { delay(700); StaffCodes.fill(ctx) }
+            }
+        })
         viewModelScope.launch { Ledger.sync(ctx) }
         Ledger.scheduleNext(ctx)
         WorkManager.getInstance(ctx).enqueueUniquePeriodicWork("enik-ledger-1h", ExistingPeriodicWorkPolicy.KEEP,
@@ -408,32 +451,44 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** فایل واقعی Excel (.xlsx) با دو صفحه: سفارش‌ها و ثبت‌شده‌ها */
+    /**
+     * خروجی اکسل کامل و قابل ویرایش (با سبک و فهرست استاندارد):
+     * «ثبت‌شده‌ها» مثل فایل اکسل خودتان یک برگه برای هر ماه با ردیف عنوان زرد و رنگ ماه است و دوباره با
+     * «ثبت‌شده‌ها ← 📥 ورود همهٔ ماه‌ها (اکسل)» به برنامه برمی‌گردد؛ برگهٔ «سفارش‌ها» هم هست.
+     */
     fun exportXlsx(uri: Uri, msg: (String) -> Unit) = viewModelScope.launch(Dispatchers.IO) {
         val text = try {
             val all = dao.ordersNow()
-            val head = listOf<Any>("روز", "تاریخ", "مشتری", "آدرس", "مبلغ (ریال)", "ثابت", "موبایل", "پرسنل معرفی‌شده", "نوع کار", "توضیحات", "تاریخ")
-            fun rows(reg: Boolean): List<List<Any>> =
-                if (reg) listOf<List<Any>>(REG_HEAD) + all.filter { it.registered }.map { o ->
-                    regRow(o).mapIndexed { i, v -> if ((i == 5 || i == 12) && v.isNotEmpty()) v.toLong() else v }
-                }
-                else listOf(head) + all.filter { !it.registered }.map { o ->
-                    listOf<Any>(monthLabel(o), o.day, o.customer, o.address, o.amount, o.landline, o.mobile, o.staff, o.job, o.notes, o.followDate)
-                }
-            val sheets = listOf("سفارش‌ها" to rows(false), "ثبت‌شده‌ها" to rows(true))
-            val hdr = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
-            ZipOutputStream(ctx.contentResolver.openOutputStream(uri)!!).use { z ->
-                fun put(name: String, body: String) { z.putNextEntry(ZipEntry(name)); z.write(body.toByteArray(Charsets.UTF_8)); z.closeEntry() }
-                put("[Content_Types].xml", hdr + "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/>" +
-                    sheets.indices.joinToString("") { "<Override PartName=\"/xl/worksheets/sheet${it + 1}.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>" } + "</Types>")
-                put("_rels/.rels", hdr + "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"xl/workbook.xml\"/></Relationships>")
-                put("xl/workbook.xml", hdr + "<workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><sheets>" +
-                    sheets.mapIndexed { i, s -> "<sheet name=\"${xml(s.first)}\" sheetId=\"${i + 1}\" r:id=\"rId${i + 1}\"/>" }.joinToString("") + "</sheets></workbook>")
-                put("xl/_rels/workbook.xml.rels", hdr + "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" +
-                    sheets.indices.joinToString("") { "<Relationship Id=\"rId${it + 1}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet${it + 1}.xml\"/>" } + "</Relationships>")
-                sheets.forEachIndexed { i, s -> put("xl/worksheets/sheet${i + 1}.xml", sheetXml(s.second)) }
+            val info = RegSheets.load(ctx)
+            fun tint(label: String): Color =
+                info.firstOrNull { it.label == label }?.color?.takeIf { it != 0 }?.let { Color(it) }
+                    ?: MONTH_TINTS[((Jal.base(label, "1")?.m ?: 1) - 1).coerceIn(0, 11)]
+            val labels = (all.filter { it.registered }.map { monthLabel(it) } + info.map { it.label }).distinct()
+                .sortedBy { Jal.base(it, "1")?.key ?: 0 }
+            val widths = listOf(95, 55, 55, 150, 230, 95, 95, 100, 150, 90, 60, 200, 95, 80)
+            val sheets = mutableListOf<Pair<String, SheetData>>()
+            for (label in labels) {
+                val color = tint(label)
+                val rows = mutableListOf(SRow(REG_HEAD.map { txt(it, true, YELLOW) }))
+                all.filter { it.registered && monthLabel(it) == label }
+                    .sortedWith(compareBy({ Jal.base(it.month, it.day)?.key ?: 0 }, { it.id }))
+                    .forEach { o ->
+                        rows.add(SRow(regRow(o).mapIndexed { i, v -> if ((i == 5 || i == 12) && v.toLongOrNull() != null) numc(v.toLong()) else txt(v) }, color))
+                    }
+                // اگر دو سال همنام باشند نام برگه با سال می‌آید
+                val name = label.substringBefore(' ').takeIf { n -> labels.count { it.startsWith("$n ") } == 1 } ?: label
+                sheets.add(name to SheetData(listOf("A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N"), widths, rows, tab = color, freeze = true))
             }
-            "فایل Excel ذخیره شد"
-        } catch (e: Exception) { "خطا: ${e.message}" }
+            val head = listOf("ماه", "روز", "مشتری", "آدرس", "مبلغ (ریال)", "ثابت", "موبایل", "پرسنل معرفی‌شده", "نوع کار", "توضیحات", "تاریخ پیگیری")
+            val leadRows = mutableListOf(SRow(head.map { txt(it, true, YELLOW) }))
+            all.filter { !it.registered }.forEach { o ->
+                leadRows.add(SRow(listOf(txt(monthLabel(o)), txt(o.day), txt(o.customer), txt(o.address), numc(o.amount), txt(o.landline), txt(o.mobile),
+                    txt(o.staff), txt(o.job), txt(o.notes), txt(o.followDate))))
+            }
+            sheets.add("سفارش‌ها" to SheetData(listOf("A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K"), listOf(95, 55, 150, 230, 95, 95, 95, 150, 90, 200, 95), leadRows, freeze = true))
+            ctx.contentResolver.openOutputStream(uri)!!.use { AccountsXlsx.write(it, sheets) }
+            "اکسل ذخیره شد (${labels.size} برگهٔ ماهانه + سفارش‌ها)؛ در اکسل کاملاً قابل ویرایش است"
+        } catch (e: Exception) { "خطا در ذخیره: ${e.message}" }
         withContext(Dispatchers.Main) { msg(text) }
     }
 
@@ -447,13 +502,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     .put("status", o.status).put("nextDate", o.nextDate).put("registered", o.registered).put("time", o.time).put("code", o.code).put("account", o.account).put("received", o.received).put("cancelled", o.cancelled)
             )
             val root = JSONObject().put("orders", arr)
-            root.put("staff", JSONArray(dao.staffNow().map { JSONObject().put("name", it.name).put("phone", it.phone).put("first", it.firstName).put("last", it.lastName).put("active", it.active).put("remind", it.remind) }))
+            root.put("staff", JSONArray(dao.staffNow().map { JSONObject().put("name", it.name).put("phone", it.phone).put("first", it.firstName).put("last", it.lastName).put("active", it.active).put("remind", it.remind).put("acct", it.acctMsg).put("code", it.trackCode) }))
             root.put("replies", JSONArray(dao.repliesNow().map { JSONObject().put("phone", it.phone).put("text", it.text).put("time", it.time).put("handled", it.handled) }))
             root.put("tasks", JSONArray(dao.tasksNow().map { JSONObject().put("phone", it.phone).put("customer", it.customer).put("note", it.note).put("urgent", it.urgent).put("status", it.status).put("result", it.result).put("created", it.created).put("calledAt", it.calledAt).put("doneAt", it.doneAt) }))
             val ledger = AppDb.get(ctx).ledger()
             root.put("accounts", JSONArray(ledger.peopleNow().map { JSONObject().put("name", it.name).put("kind", it.kind).put("percent", it.percent) }))
             root.put("entries", JSONArray(ledger.rowsNow().map { JSONObject().put("person", it.person).put("kind", it.kind).put("date", it.date).put("month", it.month).put("customer", it.customer).put("address", it.address).put("amount", it.amount).put("commission", it.commission).put("percent", it.percent).put("mobile", it.mobile).put("landline", it.landline).put("note", it.note).put("link", it.link).put("imported", it.imported).put("color", it.color) }))
-            for (file in listOf("enik", "enik-cmd")) {
+            for (file in listOf("enik", "enik-cmd", "enik-ai-mem")) {
                 val j = JSONObject()
                 ctx.getSharedPreferences(file, 0).all.forEach { (k, v) ->
                     if (k != "outbox" && k != "outboxAt") j.put(k, if (v is Set<*>) JSONArray(v.toList()) else v)
@@ -487,7 +542,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 dao.clearOrders(); dao.insertOrders(list)
                 items("staff")?.let { l ->
                     dao.clearStaff()
-                    l.forEach { dao.saveStaff(Staff(it.getString("name"), it.optString("phone"), it.optString("first"), it.optString("last"), it.optBoolean("active", true), it.optBoolean("remind"))) }
+                    l.forEach { dao.saveStaff(Staff(it.getString("name"), it.optString("phone"), it.optString("first"), it.optString("last"), it.optBoolean("active", true), it.optBoolean("remind"), it.optBoolean("acct"), it.optString("code"))) }
                 }
                 val ledger = AppDb.get(ctx).ledger()
                 items("accounts")?.let { l ->
@@ -507,7 +562,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     l.forEach { dao.addTask(CallTask(phone = it.getString("phone"), customer = it.optString("customer"), note = it.optString("note"), urgent = it.optBoolean("urgent"), status = it.optString("status", "OPEN"), result = it.optString("result"), created = it.optLong("created"), calledAt = it.optLong("calledAt"), doneAt = it.optLong("doneAt"))) }
                 }
             }
-            for (file in listOf("enik", "enik-cmd")) root.optJSONObject("prefs:$file")?.let { j ->
+            for (file in listOf("enik", "enik-cmd", "enik-ai-mem")) root.optJSONObject("prefs:$file")?.let { j ->
                 val e = ctx.getSharedPreferences(file, 0).edit()
                 for (k in j.keys()) when (val v = j.get(k)) {
                     is Boolean -> e.putBoolean(k, v)

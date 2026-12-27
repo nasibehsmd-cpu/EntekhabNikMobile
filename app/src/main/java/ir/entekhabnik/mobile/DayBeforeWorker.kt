@@ -26,14 +26,14 @@ class DayBeforeWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, 
                 Outbox(phone = smsNumber(o), name = o.customer, text = dayMsg(tpl, o), kind = "CUSTOMER",
                     dedupe = "day|${smsNumber(o)}|${tomorrow.key}", orderId = o.id, guard = g, mark = mark)
             )
-            if (o.staffSmsSent) continue
-            // فقط پرسنل فعالی که تیک یادآوری دارند
-            for (s in assignedStaff(o.staff, staff).first.filter { it.active && it.remind && validMobile(it.phone) }) {
-                val k = "staff|${o.id}|${tomorrow.key}|${s.name}"
-                if (k in sent) continue
-                val text = listOf(o.customer, o.address, o.amount.toString(), o.landline, o.mobile, o.job, o.time).joinToString("\t")
-                dao.addSms(Outbox(phone = normPhone(s.phone), name = s.name, text = text, kind = "STAFF_DAY", dedupe = k, orderId = o.id, guard = g, mark = k))
-            }
+        }
+        // پرسنل: یک پیام برای هر نفر شامل همهٔ کارهای فردایش (هرچندتا که ثبت شده)
+        val allOrders = dao.ordersNow()
+        for (g in StaffDigest.build(allOrders, staff, tomorrow, remindOnly = true)) {
+            val k = "staffday|${g.staff.name}|${tomorrow.key}"
+            if (k in sent) continue
+            dao.addSms(Outbox(phone = normPhone(g.staff.phone), name = g.staff.name, text = g.text, kind = "STAFF_DAY", dedupe = k,
+                guard = "ids:" + g.orders.joinToString(",") { it.id.toString() }, mark = k))
         }
         kickOutbox(c)
         return Result.success()

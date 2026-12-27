@@ -15,15 +15,8 @@ object Analytics {
     private fun counts(items: List<String>) = items.filter { it.isNotBlank() }.groupingBy { it }.eachCount()
         .entries.sortedByDescending { it.value }.joinToString("، ") { "${it.key} (${it.value} بار)" }
 
-    /** مشتریان مطابق متن؛ هر گروه = یک مشتری */
-    fun find(query: String, all: List<Order>): List<List<Order>> {
-        var rows = matchRows(query, all)
-        if (rows.isEmpty()) {
-            val q = normFa(query)
-            if (q.isNotEmpty()) rows = all.filter { normFa("${it.customer} ${it.address}").contains(q) }
-        }
-        return rows.groupBy { normFa(it.customer) }.values.toList()
-    }
+    /** مشتریان مطابق متن؛ هر گروه = یک مشتری (پیدا‌کردن هوشمند: شماره، نام، بخشی از آدرس، غلط املایی) */
+    fun find(query: String, all: List<Order>): List<List<Order>> = AiBrain.find(query, all)
 
     private fun one(rows: List<Order>, staff: List<Staff>, today: JDate): String {
         val reg = rows.filter { it.registered && !it.cancelled }.mapNotNull { o -> dateOf(o)?.let { it to o } }.sortedBy { it.first.key }
@@ -59,16 +52,18 @@ object Analytics {
         return sb.toString().trimEnd()
     }
 
-    fun report(query: String, all: List<Order>, staff: List<Staff>, today: JDate): String {
-        val groups = find(query, all)
+    fun report(query: String, all: List<Order>, staff: List<Staff>, today: JDate): String = reportGroups(find(query, all), staff, today)
+
+    fun reportGroups(groups: List<List<Order>>, staff: List<Staff>, today: JDate): String {
         if (groups.isEmpty()) return "مشتری‌ای با این نام و آدرس پیدا نشد."
         val shown = groups.take(3)
         return shown.joinToString("\n\n") { one(it, staff, today) } +
             if (groups.size > 3) "\n\n… و ${groups.size - 3} مشتری مشابه دیگر؛ نام یا آدرس را دقیق‌تر بگو." else ""
     }
 
-    fun whoStaff(query: String, all: List<Order>, staff: List<Staff>, today: JDate): String {
-        val groups = find(query, all)
+    fun whoStaff(query: String, all: List<Order>, staff: List<Staff>, today: JDate): String = whoStaffGroups(find(query, all), staff, today)
+
+    fun whoStaffGroups(groups: List<List<Order>>, staff: List<Staff>, today: JDate): String {
         if (groups.isEmpty()) return "مشتری‌ای با این نام و آدرس پیدا نشد."
         return groups.take(4).joinToString("\n") { rows ->
             val reg = rows.filter { it.registered && !it.cancelled }.mapNotNull { o -> dateOf(o)?.let { it to o } }.sortedBy { it.first.key }

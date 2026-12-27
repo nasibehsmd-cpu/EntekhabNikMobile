@@ -183,7 +183,7 @@ fun OrdersScreen(vm: AppViewModel, registered: Boolean, onOpen: (Long) -> Unit) 
                 TextButton(onClick = { clip.setText(AnnotatedString(regTsv(list, false))); toast(ctx, "${list.size} ردیف کپی شد؛ در اکسل Paste کن") }) { Text("📄 کپی") }
                 TextButton(onClick = { clip.setText(AnnotatedString(regTsv(list, true))); toast(ctx, "${list.size} ردیف با عنوان ستون‌ها کپی شد") }) { Text("با عنوان") }
                 TextButton(onClick = { fl.showFilters = !fl.showFilters }) { Text(if (fl.showFilters) "🔼 فیلتر" else "🔍 فیلتر") }
-                TextButton(onClick = { confirmWipeRegistered = true }) { Text("🗑 پاک‌کردن همه", color = MaterialTheme.colorScheme.error) }
+                TextButton(onClick = { if (selMonth.isEmpty()) toast(ctx, "اول زبانهٔ یک ماه را انتخاب کن؛ پاک‌کردن فقط برای همان ماه است") else confirmWipeRegistered = true }) { Text("🗑 پاک‌کردن این ماه", color = MaterialTheme.colorScheme.error) }
             }
         }
         if (!registered) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -321,9 +321,9 @@ fun OrdersScreen(vm: AppViewModel, registered: Boolean, onOpen: (Long) -> Unit) 
     }
     if (confirmWipeRegistered) AlertDialog(
         onDismissRequest = { confirmWipeRegistered = false },
-        title = { Text("همهٔ ثبت‌شده‌ها پاک شوند؟") },
-        text = { Text("تمام سفارش‌های این صفحه برای همیشه حذف می‌شوند و به بخش سفارش‌ها برنمی‌گردند. این کار قابل بازگشت نیست؛ ابتدا پشتیبان بگیر.") },
-        confirmButton = { TextButton(onClick = { vm.clearRegistered(); confirmWipeRegistered = false }) { Text("بله، همه پاک شوند", color = MaterialTheme.colorScheme.error) } },
+        title = { Text("ثبت‌شده‌های «$selMonth» پاک شوند؟") },
+        text = { Text("فقط ${orders.count { monthLabel(it) == selMonth }} سفارشِ همین ماه حذف می‌شود و به سفارش‌ها برنمی‌گردد؛ ماه‌های دیگر دست‌نخورده می‌مانند. با ↩ بالای صفحه می‌توانی برگردانی.") },
+        confirmButton = { TextButton(onClick = { val m = selMonth; vm.clearRegisteredMonth(m) { n -> toast(ctx, "$n سفارش از «$m» پاک شد") }; confirmWipeRegistered = false }) { Text("بله، فقط این ماه", color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onClick = { confirmWipeRegistered = false }) { Text("انصراف") } }
     )
     if (confirmDel) AlertDialog(

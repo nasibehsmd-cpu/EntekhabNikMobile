@@ -50,8 +50,20 @@ fun monthsLate(due: JDate): Int {
     return (t.y * 12 + t.m) - (due.y * 12 + due.m)
 }
 
-fun candidates(orders: List<Order>, set: Settings): List<Cand> {
+fun candidates(orders: List<Order>, set: Settings, strict: Boolean = set.ordersOnly): List<Cand> {
     val today = Jal.today()
+    if (strict) {
+        // حالت «فقط سفارش‌ها»: هر ردیفِ تبِ «سفارش‌ها» (نه ثبت‌شده‌ها)، یک بار، با همان اطلاعاتی که ثبت شده
+        return orders.filter { !it.registered && !it.cancelled && it.status !in CLOSED }.mapNotNull { o ->
+            val b = Jal.base(o.month, o.day) ?: today
+            val nx = Jal.parse(o.nextDate)
+            if (nx != null && nx.key >= today.key) return@mapNotNull null
+            val h = noteHint(o.notes, today)
+            val st = h.start
+            val due = st ?: Jal.addMonths(b, h.months ?: set.interval(o.job))
+            Cand(o, b, due, st != null && st.key <= today.key, h.label, monthsLate(due) >= set.lateMonths)
+        }.sortedWith(compareByDescending<Cand> { it.prio }.thenBy { it.due.key })
+    }
     val latest = orders
         .mapNotNull { o -> Jal.base(o.month, o.day)?.let { o to it } }
         .groupBy { p -> normPhone(p.first.mobile).ifEmpty { fixDigits(p.first.landline) }.ifEmpty { p.first.customer } }
@@ -71,9 +83,9 @@ fun candidates(orders: List<Order>, set: Settings): List<Cand> {
     }.sortedWith(compareByDescending<Cand> { it.prio }.thenBy { it.base.key })
 }
 
-fun applyFilter(all: List<Cand>, f: Flt): List<Cand> {
+fun applyFilter(all: List<Cand>, f: Flt, unlimited: Boolean = false): List<Cand> {
     val today = Jal.today()
-    val end = Jal.parse(f.until)?.key ?: Jal.addDays(today, f.win).key
+    val end = Jal.parse(f.until)?.key ?: if (unlimited) Int.MAX_VALUE else Jal.addDays(today, f.win).key
     return all.filter { c ->
         (f.month.isEmpty() || c.o.month == f.month) &&
             (f.job.isEmpty() || c.o.job == f.job) &&

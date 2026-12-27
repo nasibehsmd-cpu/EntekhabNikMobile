@@ -36,14 +36,14 @@ fun loadAi(c: Context): Pair<String, String> = try {
     p.getString("url", "")!! to String(x.doFinal(b, 12, b.size - 12))
 } catch (e: Exception) { "" to "" }
 
-fun askAi(url: String, token: String, text: String, today: String): JSONObject = try {
+fun askAi(url: String, token: String, text: String, today: String, memory: JSONObject? = null): JSONObject = try {
     require(url.startsWith("https://"))
     val h = URL(url).openConnection() as HttpURLConnection
     h.requestMethod = "POST"; h.doOutput = true
     h.connectTimeout = 15000; h.readTimeout = 45000
     h.setRequestProperty("Authorization", "Bearer $token")
     h.setRequestProperty("Content-Type", "application/json")
-    h.outputStream.use { it.write(JSONObject().put("text", text).put("today", today).toString().toByteArray()) }
+    h.outputStream.use { it.write(JSONObject().put("text", text).put("today", today).apply { if (memory != null) put("memory", memory) }.toString().toByteArray()) }
     val s = if (h.responseCode < 400) h.inputStream else h.errorStream
     JSONObject(s.bufferedReader().use { it.readText() }).put("code", h.responseCode)
 } catch (e: Exception) { JSONObject().put("error", "ارتباط برقرار نشد (اینترنت و آدرس را بررسی کن)") }

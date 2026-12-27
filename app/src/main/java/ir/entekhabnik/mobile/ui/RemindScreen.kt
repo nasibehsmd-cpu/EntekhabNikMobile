@@ -57,8 +57,8 @@ fun SendTab(vm: AppViewModel) {
     var confirm by remember { mutableStateOf(false) }
     var delayText by remember { mutableStateOf(set.delaySec.toString()) }
     val ver = set.ver
-    val all = remember(orders, ver, set.lateMonths) { candidates(orders, set) }
-    val rows0 = remember(all, f.month, f.job, f.win) { applyFilter(all, f) }
+    val all = remember(orders, ver, set.lateMonths, set.ordersOnly) { candidates(orders, set) }
+    val rows0 = remember(all, f.month, f.job, f.win, set.ordersOnly) { applyFilter(all, f, set.ordersOnly) }
     val smsText: (Cand, Int) -> String = { c, i ->
         when (i) {
             0 -> monthLabel(c.o); 1 -> c.o.day; 2 -> c.o.customer; 3 -> c.o.address
@@ -90,6 +90,7 @@ fun SendTab(vm: AppViewModel) {
     }
 
     LazyColumn(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        item { Tick("فقط آنچه در «سفارش‌ها» ثبت شده (همه، نه بیشتر)", set.ordersOnly) { set.ordersOnly = it; set.save() } }
         if (vm.schedCount > 0) item {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -291,6 +292,7 @@ fun RegSendTab(vm: AppViewModel) {
     val set = vm.set
     val hs = rememberScrollState()
     val sel = vm.regSel
+    var digest by remember { mutableStateOf<List<Digest>?>(null) }
     var confirm by remember { mutableStateOf(false) }
     var timeText by remember { mutableStateOf(set.dayTime) }
     val today = Jal.today()
@@ -381,6 +383,27 @@ fun RegSendTab(vm: AppViewModel) {
                 onClick = { if (chosen.isEmpty()) toast(ctx, "اول سفارش‌ها را تیک بزن") else permNow.launch(Manifest.permission.SEND_SMS) },
                 modifier = Modifier.fillMaxWidth()
             ) { Text("ارسال پیام الان برای انتخاب‌شده‌ها") }
+        }
+        item {
+            val c2 = LocalContext.current
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedButton(onClick = {
+                    val g = StaffDigest.build(vm.orders.value, vm.staffMembers.value, tomorrow, remindOnly = false)
+                    if (g.isEmpty()) toast(c2, "برای فردا پرسنلی با شمارهٔ معتبر و کار ثبت‌شده پیدا نشد") else digest = g
+                }, modifier = Modifier.fillMaxWidth()) { Text("👷 ارسال همهٔ کارهای فردا به پرسنل (یک پیام برای هر نفر)") }
+                digest?.let { g ->
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(10.dp)) {
+                            Text("برای هر نفر یک پیام شامل همهٔ کارهای فردایش:", style = MaterialTheme.typography.titleSmall)
+                            g.forEach { d -> Text("• ${d.staff.name} — ${d.orders.size} کار") }
+                            Row {
+                                TextButton(onClick = { vm.sendStaffDigest(g); toast(c2, "${g.size} پیام در صف ارسال گذاشته شد"); digest = null }) { Text("ارسال") }
+                                TextButton(onClick = { digest = null }) { Text("انصراف") }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
     if (confirm) {
