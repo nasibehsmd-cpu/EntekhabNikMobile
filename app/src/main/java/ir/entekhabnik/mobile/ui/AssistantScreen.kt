@@ -410,24 +410,50 @@ fun AssistantScreen(vm: AppViewModel) {
         val last = messages.size - 1 + (if (busy) 1 else 0)
         if (last >= 0) listState.animateScrollToItem(last)
     }
-    val suggestions = listOf("گزارش آذر", "مشتریان جانی", "حساب پاشایی", "گزارش ولی زاده", "پرسنل کار ولی زاده کیه؟")
     val canSend = !busy && input.isNotBlank()
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        // ---------- هدر سرمه‌ای ----------
-        Surface(color = Navy, shape = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp), shadowElevation = 10.dp) {
-            Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(52.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) { RobotAvatar(42.dp) }
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(aiName, color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                    Text(if (busy) "در حال فکر کردن…" else "🟢 آنلاین؛ آمادهٔ پاسخ", color = RoseSoft, fontSize = 11.sp)
+        // ---------- هدر سرمه‌ای جمع‌وجور ----------
+        Surface(
+            color = Navy,
+            shape = RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp),
+            shadowElevation = 6.dp
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 10.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    aiName,
+                    modifier = Modifier.weight(1f),
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+                TextButton(onClick = {
+                    speakOn = !speakOn
+                    prefs.edit().putBoolean("speak", speakOn).apply()
+                    if (!speakOn) stopSpeech()
+                }) { Text(if (speakOn) "🔊" else "🔇", color = Color.White) }
+
+                TextButton(onClick = {
+                    arashOn = !arashOn
+                    prefs.edit().putBoolean("arash", arashOn).apply()
+                    toast(ctx, if (arashOn) "صدای آرش روشن شد" else "صدای گوشی فعال شد")
+                }) { Text(if (arashOn) "آرش" else "📱", color = Color.White) }
+
+                TextButton(onClick = {
+                    talkMode = !talkMode
+                    prefs.edit().putBoolean("talk", talkMode).apply()
+                    toast(ctx, if (talkMode) "حالت مکالمه: گفته‌ها خودکار ارسال و پاسخ‌ها خوانده می‌شود" else "حالت مکالمه خاموش شد")
+                }) { Text(if (talkMode) "🎙✓" else "🎙", color = Color.White) }
+
+                TextButton(onClick = { stopSpeech(); messages.clear() }) {
+                    Text("🧹", color = Color.White)
                 }
-                TextButton(onClick = { speakOn = !speakOn; prefs.edit().putBoolean("speak", speakOn).apply(); if (!speakOn) stopSpeech() }) { Text(if (speakOn) "🔊" else "🔇", color = Color.White) }
-                TextButton(onClick = { arashOn = !arashOn; prefs.edit().putBoolean("arash", arashOn).apply(); toast(ctx, if (arashOn) "صدای آرش روشن شد" else "صدای گوشی فعال شد") }) { Text(if (arashOn) "آرش" else "📱", color = Color.White) }
-                TextButton(onClick = { talkMode = !talkMode; prefs.edit().putBoolean("talk", talkMode).apply(); toast(ctx, if (talkMode) "حالت مکالمه: گفته‌ها خودکار ارسال و پاسخ‌ها خوانده می‌شود" else "حالت مکالمه خاموش شد") }) { Text(if (talkMode) "🎙✓" else "🎙", color = Color.White) }
-                TextButton(onClick = { stopSpeech(); messages.clear() }) { Text("🧹", color = Color.White) }
-                TextButton(onClick = { setup = !setup }) { Text("⚙", color = Color.White) }
+                TextButton(onClick = { setup = !setup }) {
+                    Text("⚙", color = Color.White)
+                }
             }
         }
         if (setup) Card(Modifier.fillMaxWidth().padding(12.dp), elevation = CardDefaults.cardElevation(6.dp)) {
@@ -445,31 +471,6 @@ fun AssistantScreen(vm: AppViewModel) {
             Modifier.weight(1f).fillMaxWidth(), state = listState,
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 18.dp), verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            if (messages.isEmpty()) item {
-                // کادر خوشامدگویی برجسته
-                Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp), color = Color.White, shadowElevation = 14.dp, border = BorderStroke(1.5.dp, RoseSoft)) {
-                    Column(Modifier.padding(horizontal = 18.dp, vertical = 22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(Modifier.size(104.dp).clip(CircleShape).background(Blush), contentAlignment = Alignment.Center) {
-                            RobotAvatar(86.dp, head = Navy, face = Color(0xFF3A4C8F))
-                        }
-                        Spacer(Modifier.height(12.dp))
-                        Text("سلام! من $aiName هستم", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Navy)
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            "دستیار هوشمند انتخاب نیک. دربارهٔ مشتری‌ها، سفارش‌ها، پرسنل و حساب‌ها هرچه بخواهی بپرس یا بگو ثبتش کنم؛ تایپ کن یا با 🎤 حرف بزن.",
-                            fontSize = 13.sp, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(Modifier.height(14.dp))
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            suggestions.forEach { sg ->
-                                Surface(shape = RoundedCornerShape(50), color = Blush, modifier = Modifier.clickable { send(sg) }) {
-                                    Text(sg, Modifier.padding(horizontal = 14.dp, vertical = 8.dp), color = Navy, fontSize = 12.sp)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
             items(messages) { m ->
                 if (m.user) {
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
@@ -478,8 +479,6 @@ fun AssistantScreen(vm: AppViewModel) {
                         }
                     }
                 } else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-                    Box(Modifier.size(34.dp).clip(CircleShape).background(Navy), contentAlignment = Alignment.Center) { RobotAvatar(28.dp) }
-                    Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (m.text.isNotEmpty()) Surface(shape = RoundedCornerShape(20.dp), color = Color.White, shadowElevation = 3.dp, border = BorderStroke(1.dp, Color(0xFFF6DCE8))) {
                             Text(m.text, Modifier.padding(14.dp))
@@ -508,9 +507,9 @@ fun AssistantScreen(vm: AppViewModel) {
             }
             if (busy) item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(34.dp).clip(CircleShape).background(Navy), contentAlignment = Alignment.Center) { RobotAvatar(28.dp) }
-                    Spacer(Modifier.width(8.dp))
-                    Surface(shape = RoundedCornerShape(20.dp), color = Color.White, shadowElevation = 3.dp) { Text("…", Modifier.padding(horizontal = 18.dp, vertical = 8.dp), style = MaterialTheme.typography.titleLarge) }
+                    Surface(shape = RoundedCornerShape(20.dp), color = Color.White, shadowElevation = 3.dp) {
+                        Text("…", Modifier.padding(horizontal = 18.dp, vertical = 8.dp), style = MaterialTheme.typography.titleLarge)
+                    }
                 }
             }
         }
